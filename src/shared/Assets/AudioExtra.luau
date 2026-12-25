@@ -1,0 +1,32 @@
+-- Replaced with Creator Store audio (Roblox, ProSoundEffects, APM Music).
+-- Extra sound effects (BedWars' countdown); AudioDirector merges them over Assets/Audio's sfx.
+return {
+	sfx = {
+		card_flip = { id = "rbxassetid://9118835650", length = 1.282 },
+		card_whoosh = { id = "rbxassetid://12222200", length = 0.2 },
+		countdown_gamestart = { id = "rbxassetid://9041815077", length = 5.956 },
+		countdown_tick = { id = "rbxassetid://9119717523", length = 0.232 },
+		countdown_tick_1 = { id = "rbxassetid://12221990", length = 0.459 },
+		countdown_tick_2 = { id = "rbxassetid://12221990", length = 0.459 },
+		countdown_tick_3 = { id = "rbxassetid://12221990", length = 0.459 },
+		countdown_tick_4 = { id = "rbxassetid://12221990", length = 0.459 },
+		countdown_tick_5 = { id = "rbxassetid://12221990", length = 0.459 },
+		crate_drop = { id = "rbxassetid://15674975792", length = 1.102 },
+		crate_land = { id = "rbxassetid://9113225986", length = 0.859 },
+		crate_open = { id = "rbxassetid://9126242477", length = 2.112 },
+		crate_preview_common = { id = "rbxassetid://9117887138", length = 2.283 },
+		crate_preview_epic = { id = "rbxassetid://9117297453", length = 3.157 },
+		crate_preview_legendary = { sprite = "rbxassetid://9117888197", start = 0, stop = 2.6, length = 2.6 },
+		crate_preview_rare = { id = "rbxassetid://9117886786", length = 1.942 },
+		crate_rattle = { id = "rbxassetid://9114129572", length = 1.142 },
+		crate_shimmer = { id = "rbxassetid://9116395085", length = 4.465 },
+		game_start = { id = "rbxassetid://9041815872", length = 4.859 },
+		queue_start = { id = "rbxassetid://15675085146", length = 3.372 },
+		reveal_common = { id = "rbxassetid://9126073318", length = 1.6 },
+		reveal_epic = { id = "rbxassetid://9116384485", length = 3.18 },
+		reveal_legendary = { id = "rbxassetid://133000497392138", length = 5.024 },
+		reveal_rare = { id = "rbxassetid://9119833793", length = 1.23 },
+		spawn_confirm = { id = "rbxassetid://9120417632", length = 0.406 },
+		spectate_switch = { id = "rbxassetid://10066936758", length = 0.095 },
+	},
+}
