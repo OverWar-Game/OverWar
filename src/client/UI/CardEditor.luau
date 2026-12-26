@@ -35,6 +35,7 @@ function CardEditor.new(c: any)
 	W.Control._init(self)
 	self.ctx = c
 	self.closed = Signal.new()
+	self.open_offer = Signal.new() -- ("vip")
 	self.is_open = false
 	self._tab = 1
 	self._look = {} -- lo que se está probando: { card?, title? } (false: ninguno)
@@ -226,13 +227,21 @@ local function how(it: any): string
 		return string.format("Reach %s in Ranked", UICtx.data("Ranks").of(it.points).name)
 	elseif it.product ~= nil then
 		return robux(it)
+	elseif it.vip then
+		return "VIP PASS"
 	end
 	return "Free"
 end
 
 --- El catálogo de la pestaña.
 function CardEditor._list(self): { any }
-	return UICtx.data("Catalog").list(CardEditor.TABS[self._tab][2])
+	local out = {}
+	for _, it in UICtx.data("Catalog").list(CardEditor.TABS[self._tab][2]) do
+		if UICtx.data("Catalog").shown(it, self:_inv().owned) then
+			table.insert(out, it)
+		end
+	end
+	return out
 end
 
 function CardEditor._pick(self, slot: string, it: any)
@@ -259,6 +268,10 @@ end
 function CardEditor._act_pressed(self, with_robux: boolean?)
 	local it = self._picked
 	if it == nil or self._pending ~= nil or self:_has(it) then
+		return
+	end
+	if it.vip then
+		self.open_offer:Fire("vip")
 		return
 	end
 	local s = self.ctx.session
@@ -421,7 +434,7 @@ function CardEditor._rebuild(self)
 			local off, size = Cards.rect(it, cw / ih)
 			cell.img = make("ImageLabel", {
 				BackgroundTransparency = 1,
-				Image = Cards.IMAGE,
+				Image = Cards.image(it),
 				ImageRectOffset = off,
 				ImageRectSize = size,
 				Size = UDim2.fromOffset(cw, ih),

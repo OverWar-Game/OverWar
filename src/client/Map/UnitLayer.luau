@@ -145,6 +145,8 @@ local SHIP_COL = {
 	[Defs.U_WARSHIP] = SHIP + 2,
 	[Defs.U_CARGO] = SHIP + 3,
 	[Defs.U_FIGHTER] = SHIP + 4,
+	--- (troops by air: the cargo plane, bigger, with a trail)
+	[Defs.U_AIRLIFT] = SHIP + 3,
 }
 --- The column of a unit in the third row of a land's own sheet (Assets/SkinSprites).
 local SKIN_COL: { [number]: number } = {
@@ -158,8 +160,8 @@ local SKIN_COL: { [number]: number } = {
 }
 --- Their size (x the other sprites') and the least they measure on screen (px).
 --- (small: a match well under way has hundreds of things on the map; a transport also has its wake)
-local SHIP_SCALE = { [Defs.U_TRANSPORT] = 1.05, [Defs.U_TRADE] = 1.05, [Defs.U_WARSHIP] = 2.0, [Defs.U_CARGO] = 1.3, [Defs.U_FIGHTER] = 1.9 }
-local SHIP_MIN_PX = { [Defs.U_TRANSPORT] = 9, [Defs.U_TRADE] = 8, [Defs.U_WARSHIP] = 16, [Defs.U_CARGO] = 10, [Defs.U_FIGHTER] = 16 }
+local SHIP_SCALE = { [Defs.U_TRANSPORT] = 1.05, [Defs.U_TRADE] = 1.05, [Defs.U_WARSHIP] = 2.0, [Defs.U_CARGO] = 1.3, [Defs.U_FIGHTER] = 1.9, [Defs.U_AIRLIFT] = 2.3 }
+local SHIP_MIN_PX = { [Defs.U_TRANSPORT] = 9, [Defs.U_TRADE] = 8, [Defs.U_WARSHIP] = 16, [Defs.U_CARGO] = 10, [Defs.U_FIGHTER] = 16, [Defs.U_AIRLIFT] = 19 }
 --- How fast they turn (share of the way per second, exponential) and the steps written (degrees).
 local TURN_RATE = 3.0
 --- A fighter's trail in the air: points kept, seconds between them and seconds one lasts.
@@ -188,6 +190,7 @@ local SMOKE = Color3.fromRGB(46, 42, 44)
 local TRACER = Color3.fromRGB(255, 232, 130)
 local FLAME = Color3.fromRGB(255, 142, 40)
 local MISSILE = Color3.fromRGB(250, 250, 250)
+local SHADOW = Color3.fromRGB(8, 10, 14)
 local TURN_STEP = 1
 --- A ship points along its route from this far behind it to this far ahead (full-size tiles): its
 --- course does not follow every small bend.
@@ -526,22 +529,33 @@ function UnitLayer._turn(self: any, uid: number, dx: number, dy: number, f: numb
 	return h
 end
 
-function UnitLayer._dot(self: any, x: number, y: number, px: number, col: Color3)
+--- The shadow of a bomb in the air, on the ground under it: where it really is (Rules.nuke_ground_at), and what
+--- a SAM's circle is about. The bomb is drawn further up the map the higher it flies.
+function UnitLayer._shadow(self: any, x: number, y: number, px: number)
 	self._dots_used += 1
 	local d = self._dots[self._dots_used]
 	if d == nil then
 		d = Instance.new("Frame")
-		d.Name = "Trail"
+		d.Name = "Shadow"
 		d.AnchorPoint = Vector2.new(0.5, 0.5)
 		d.BorderSizePixel = 0
-		d.BackgroundTransparency = 1 - UnitLayer.TRAIL_ALPHA
+		d.BackgroundColor3 = SHADOW
+		d.BackgroundTransparency = 0.45
 		d.ZIndex = UnitLayer.Z - 1
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(0.5, 0)
+		round.Parent = d
+		-- (a pale rim, or it is lost on the open sea)
+		local rim = Instance.new("UIStroke")
+		rim.Color = WHITE
+		rim.Transparency = 0.35
+		rim.Thickness = 1
+		rim.Parent = d
 		d.Parent = self.root
 		self._dots[self._dots_used] = d
 	end
 	d.Visible = true
-	d.BackgroundColor3 = col
-	d.Size = UDim2.fromOffset(px, px)
+	d.Size = UDim2.fromOffset(px, math.max(2, math.round(px * 0.62)))
 	d.Position = UDim2.fromOffset(math.round(x), math.round(y))
 end
 
@@ -839,7 +853,7 @@ function UnitLayer.unit_uv(st: any, u: any, rt: number): (number, number)
 		local f = math.clamp((rt - (u.move_tick or 0)) / Defs.TICK_RATE, 0, 1)
 		return ax + (cx - ax) * f, ay + (cy - ay) * f
 	end
-	if (u.kind == Defs.U_CARGO or u.kind == Defs.U_FIGHTER) and n > 1 then
+	if (u.kind == Defs.U_CARGO or u.kind == Defs.U_FIGHTER or u.kind == Defs.U_AIRLIFT) and n > 1 then
 		-- (a plane flies straight; its path is its two ends)
 		local W = st.map.W or Defs.W
 		local ax, ay = centre(path[1], W)
@@ -866,7 +880,7 @@ function UnitLayer.unit_course(st: any, u: any, rt: number, wake: any): (number,
 	if n < 2 then
 		return 0, 0
 	end
-	if u.kind == Defs.U_CARGO or u.kind == Defs.U_FIGHTER then
+	if u.kind == Defs.U_CARGO or u.kind == Defs.U_FIGHTER or u.kind == Defs.U_AIRLIFT then
 		local ax, ay = centre(path[1], W)
 		local bx, by = centre(path[n], W)
 		return bx - ax, by - ay
@@ -910,7 +924,7 @@ function UnitLayer.trail_allowance(nukes: { [number]: any }): (number, boolean)
 end
 
 --- A nuke's position at flight fraction t: its arc (Rules.nuke_arc, a Bezier toward the top,
---- constant speed along it), the same path the Sim flies and SAMs intercept. Built once per nuke.
+--- constant speed along it). SAMs intercept it over the ground under it, not here. Built once per nuke.
 function UnitLayer.nuke_uv(st: any, n: any, t: number): (number, number)
 	local R = st.rules or Rules
 	local arc = n._arc
@@ -920,6 +934,14 @@ function UnitLayer.nuke_uv(st: any, n: any, t: number): (number, number)
 		n._arc = arc
 	end
 	return R.nuke_arc_at(arc, t)
+end
+
+--- The map position under a nuke at flight fraction t (after nuke_uv, which works out its arc).
+function UnitLayer.nuke_ground_uv(st: any, n: any, t: number): (number, number)
+	if n._arc == nil then
+		UnitLayer.nuke_uv(st, n, t)
+	end
+	return (st.rules or Rules).nuke_ground_at(n._arc, t)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1039,6 +1061,7 @@ function UnitLayer.tick(self: any, _dt: number)
 	end
 	-- ships / trains
 	local U_TRUCK, U_TRANSPORT, U_WARSHIP, U_FIGHTER = Defs.U_TRUCK, Defs.U_TRANSPORT, Defs.U_WARSHIP, Defs.U_FIGHTER
+	local U_AIRLIFT = Defs.U_AIRLIFT
 	for uid in self._heading do
 		if st.units[uid] == nil then
 			self._heading[uid] = nil
@@ -1079,7 +1102,7 @@ function UnitLayer.tick(self: any, _dt: number)
 		if col == nil then
 			continue
 		end
-		local pick = kind == U_TRANSPORT or kind == U_WARSHIP or kind == U_FIGHTER
+		local pick = kind == U_TRANSPORT or kind == U_WARSHIP or kind == U_FIGHTER or kind == U_AIRLIFT
 		if kind == U_TRUCK and cars_shown then
 			-- the cars behind the engine, back to front (the engine is drawn last, on top)
 			local done = UnitLayer.path_done(u, rt)
@@ -1096,7 +1119,7 @@ function UnitLayer.tick(self: any, _dt: number)
 		local wake = if ship ~= nil then self._wakes[uid] else nil
 		local x, y
 		local bank, lift, nose = nil, 1.0, 0.0
-		if kind == U_FIGHTER or kind == Defs.U_CARGO then
+		if kind == U_FIGHTER or kind == Defs.U_CARGO or kind == U_AIRLIFT then
 			if self._planes[uid] == nil and kind == Defs.U_CARGO and #self._gone > 0 then
 				local ux, uy = UnitLayer.unit_uv(st, u, rt)
 				local best, bd = 0, 30 / k
@@ -1119,7 +1142,7 @@ function UnitLayer.tick(self: any, _dt: number)
 				shown[1], shown[2] = mu, mv
 			end
 			x, y = cam:map_to_screen(mu, mv)
-			if kind == U_FIGHTER and lift > 0.7 and cam:on_screen(x, y, px * 2) then
+			if kind ~= Defs.U_CARGO and lift > 0.7 and cam:on_screen(x, y, px * 2) then
 				if not LowPower.on then
 					self:_contrail(uid, u, mu, mv, clock, px)
 				end
@@ -1223,6 +1246,13 @@ function UnitLayer.tick(self: any, _dt: number)
 			end
 			px0, py0 = tx, ty
 		end
+		if not jet and n.kind ~= Defs.N_WARHEAD then
+			-- (a MIRV's warheads: hundreds, over in a moment)
+			local gx, gy = cam:map_to_screen(UnitLayer.nuke_ground_uv(st, n, t))
+			if cam:on_screen(gx, gy, npx) then
+				self:_shadow(gx, gy, math.max(5, math.round(npx * 0.6)))
+			end
+		end
 		if not jet and cam:on_screen(x, y, npx) then
 			self:_sprite(uid * 16 + KEY_NUKE, col, n.owner, x, y, npx, seen)
 		end
@@ -1281,6 +1311,15 @@ function UnitLayer.tick(self: any, _dt: number)
 			-- (a fighter's: from it, or where it fired, to where its target is seen)
 			local from = if sh.shooter_kind == 2 then self._shown[sh.shooter_id] else nil
 			local to = self._shown[sh.target_uid]
+			if to == nil then
+				-- (a transport ship: at the head of its wake)
+				local w = self._wakes[sh.target_uid]
+				if w ~= nil then
+					to = { w.x, w.y }
+				else
+					to = { UnitLayer.unit_uv(st, target, rt) }
+				end
+			end
 			if to ~= nil then
 				local fx, fy
 				if from ~= nil then
@@ -1375,7 +1414,7 @@ function UnitLayer.unit_at_screen(self: any, pos: Vector2, radius_px: number): n
 	local best, best_d = -1, radius_px
 	for uid, p in self._screen do
 		local u = st.units[uid]
-		if u and (u.kind == Defs.U_WARSHIP or u.kind == Defs.U_TRANSPORT) then
+		if u and (u.kind == Defs.U_WARSHIP or u.kind == Defs.U_TRANSPORT or u.kind == Defs.U_AIRLIFT) then
 			local d = (p - pos).Magnitude
 			if d <= best_d then
 				best, best_d = uid, d

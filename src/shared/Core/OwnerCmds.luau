@@ -89,6 +89,8 @@ function OwnerCmds.apply(sim: any, me: number, name: string, value: any): string
 		for _, p in War.PERK do
 			sim:give_perk(me, p)
 		end
+		-- (and nothing left on the bench)
+		sim.o_rperk[me], sim.o_rnext[me], sim.o_rwork[me] = -1, -1, 0.0
 		return "Todas las mejoras investigadas."
 	elseif name == "arsenal" then
 		sim:set_unlocks(me, Defs.UNLOCK_ALL)

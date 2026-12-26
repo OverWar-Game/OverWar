@@ -34,6 +34,8 @@ export type Item = {
 	played: number?,
 	points: number?,
 	product: string?,
+	image: string?,
+	vip: boolean?,
 }
 
 --- Por orden en la lista: `cell` es su sitio en el atlas (0..15, de izquierda a derecha y hacia abajo).
@@ -54,6 +56,8 @@ Cards.LIST = {
 	{ id = "card_gold", kind = "card", name = "Golden Age", rarity = "exclusive", cell = 11, product = "card_gold" },
 	{ id = "card_galaxy", kind = "card", name = "Galaxy", rarity = "exclusive", cell = 14, product = "card_galaxy" },
 	{ id = "card_crown", kind = "card", name = "Black Crown", rarity = "exclusive", cell = 15, product = "card_crown" },
+	-- (la del pase VIP: no se vende suelta; con su propia hoja, que el atlas está lleno)
+	{ id = "card_vip", kind = "card", name = "Crown Jewels", rarity = "exclusive", cell = 0, image = "rbxassetid://117105955535075", vip = true },
 
 	{ id = "title_victor", kind = "title", name = "Victor", rarity = "common", wins = 1 },
 	{ id = "title_strategist", kind = "title", name = "Strategist", rarity = "common", stars = 1000 },
@@ -102,6 +106,11 @@ end
 function Cards.card(id: any): Item
 	local it = Cards.item(id)
 	return if it ~= nil and it.kind == "card" then it else by_id[Cards.DEFAULT]
+end
+
+--- La imagen de un fondo: el atlas o la suya.
+function Cards.image(it: any): string
+	return it.image or Cards.IMAGE
 end
 
 --- El trozo del atlas de un fondo para un hueco de proporción `aspect` (ancho / alto): el motivo está a

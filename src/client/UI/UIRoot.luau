@@ -28,6 +28,8 @@ local Takeover = require("./Takeover")
 local Store = require("./Store")
 local CrateShop = require("./CrateShop")
 local CardEditor = require("./CardEditor")
+local DailyReward = require("./DailyReward")
+local Offers = require("./Offers")
 local Arsenal = require("./Arsenal")
 local ArsenalData: any = if typeof(game) == "Instance"
 	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Arsenal)
@@ -166,6 +168,10 @@ function UIRoot.setup(self, session: any, world: any, audio: any)
 		end
 		if self.crates ~= nil then
 			self.crates:bind(session)
+		end
+		if self.daily ~= nil then
+			self.daily:bind(session)
+			self.offers:bind(session)
 		end
 		if self.arsenal ~= nil then
 			self.arsenal:bind(session)
@@ -439,6 +445,7 @@ end
 function UIRoot._on_settings_loaded(self)
 	local ctx = self.ctx
 	ctx:reload_settings()
+	self._settings_in = true
 	LobbyShot.enabled = ctx:setting("lobby_shot", true) ~= false
 	LowPower.on = ctx:setting("low_power", false) == true
 	self:_check_new_player(false)
@@ -603,6 +610,30 @@ function UIRoot.open_crates(self)
 		return
 	end
 	self.crates:open()
+	self:_update_input_gate()
+end
+
+--- La recompensa diaria (UI/DailyReward).
+function UIRoot.open_daily(self, from: string?)
+	if self.daily == nil or self.daily.is_open then
+		return
+	end
+	self.daily:open(from)
+	self:_update_input_gate()
+end
+
+--- Una oferta (UI/Offers): "starter" | "vip" | "club". `preview`: desde el panel del dueño, solo para verla.
+function UIRoot.open_offer(self, kind: string, from: string?, preview: boolean?)
+	if self.offers == nil or self.offers.is_open then
+		return
+	end
+	-- (una sola ventana a la vez: las medidas de ShopKit son de la que está abierta)
+	for _, w in { self.store, self.card_editor, self.crates, self.arsenal, self.daily } do
+		if w.is_open then
+			w:close()
+		end
+	end
+	self.offers:open(kind, from, preview)
 	self:_update_input_gate()
 end
 
@@ -969,6 +1000,12 @@ function UIRoot._build(self)
 	title.open_crates:Connect(function()
 		self:open_crates()
 	end)
+	title.open_daily:Connect(function()
+		self:open_daily("button")
+	end)
+	title.open_offer:Connect(function(kind: string)
+		self:open_offer(kind, "button")
+	end)
 	title.open_card:Connect(function()
 		self:open_card_editor()
 	end)
@@ -1182,6 +1219,33 @@ function UIRoot._build(self)
 		self.bar:refresh_buttons()
 	end)
 	root:add_child(arsenal)
+	-- la recompensa diaria y las ofertas (pack de iniciación, pase VIP y pase semanal)
+	local daily = DailyReward.new(ctx)
+	self.daily = daily
+	daily.closed:Connect(function()
+		self:_update_input_gate()
+	end)
+	daily.open_crates:Connect(function()
+		self:open_crates()
+	end)
+	root:add_child(daily)
+	local offers = Offers.new(ctx)
+	self.offers = offers
+	offers.closed:Connect(function()
+		self:_update_input_gate()
+	end)
+	offers.crate_odds:Connect(function()
+		self:open_crates()
+		if self.crates.is_open then
+			self.crates:_details(UICtx.data("Crates").item(UICtx.data("Club").CRATE))
+		end
+	end)
+	root:add_child(offers)
+	for _, w in { store, editor } do
+		w.open_offer:Connect(function(kind: string)
+			self:open_offer(kind, "shop")
+		end)
+	end
 	-- (Ajustes y Ayuda, por encima de la Tienda, las Cajas y el Arsenal: sus botones siguen a la vista)
 	root:add_child(pause)
 	root:add_child(help)
@@ -1230,6 +1294,9 @@ function UIRoot._build(self)
 		interact:on_radial(id, t)
 	end)
 	interact.target_card = target_card
+	target_card.fly:Connect(function()
+		interact:fly_from_card()
+	end)
 	target_card.spy:Connect(function()
 		interact:spy_on(target_card.owner_id)
 	end)
@@ -2072,7 +2139,7 @@ function UIRoot._apply_screen(self)
 		self.screen_changed:Fire(scr)
 		-- al empezar la partida, o al volver de ella, la tienda y la ficha no se quedan abiertas encima
 		if scr == "title" or prev == "title" then
-			for _, w in { self.store, self.crates, self.crate_opening, self.arsenal, self.card_editor } do
+			for _, w in { self.store, self.crates, self.crate_opening, self.arsenal, self.card_editor, self.daily, self.offers } do
 				if w.is_open then
 					w:close()
 				end
@@ -2098,6 +2165,9 @@ function UIRoot._apply_screen(self)
 		if changed or not title.visible then
 			title:set_visible(true)
 			title:on_show()
+			-- (lo que se abre solo, una cosa como mucho cada vez que se vuelve al lobby: _auto_window)
+			self._title_at = UICtx.msec()
+			self._auto_done = nil
 			self.telemetry:title_shown()
 		end
 		-- (the settings page may stand open over the title; the game menu goes when the title comes)
@@ -2252,6 +2322,8 @@ function UIRoot._update_input_gate(self)
 		or (self.crates ~= nil and self.crates.is_open)
 		or (self.card_editor ~= nil and self.card_editor.is_open)
 		or (self.arsenal ~= nil and self.arsenal.is_open)
+		or (self.daily ~= nil and self.daily.is_open)
+		or (self.offers ~= nil and self.offers.is_open)
 	ctx:set_world_input(not modal and not self.rotate_card.visible and not self.radial.is_open)
 	self.feed:set_visible(self.hud.visible and not self.over.is_open)
 	self.coach:set_visible(
@@ -2460,6 +2532,12 @@ function UIRoot._layout(self)
 	if self.arsenal ~= nil and self.arsenal.is_open then
 		self.arsenal:apply_layout()
 	end
+	if self.daily ~= nil and self.daily.is_open then
+		self.daily:apply_layout()
+	end
+	if self.offers ~= nil and self.offers.is_open then
+		self.offers:apply_layout()
+	end
 	if self.crate_opening ~= nil then
 		self.crate_opening:apply_layout()
 	end
@@ -2548,7 +2626,7 @@ local function telemetry_tick(self)
 end
 
 --- El lobby sin ninguna ventana encima (la presa solo cruza entonces).
-local OVERLAYS = { "arsenal", "card_editor", "crate_opening", "crates", "help", "map_picker", "next_match", "pause", "store", "over" }
+local OVERLAYS = { "arsenal", "card_editor", "crate_opening", "crates", "daily", "help", "map_picker", "next_match", "offers", "pause", "store", "over" }
 local function lobby_calm(self): boolean
 	for _, k in OVERLAYS do
 		local w = self[k]
@@ -2558,6 +2636,53 @@ local function lobby_calm(self): boolean
 	end
 	-- (en el móvil, un panel abierto ocupa la franja por la que cruza: taparía sus botones)
 	return not (self.ctx.compact and self.title ~= nil and self.title._panel_open ~= nil)
+end
+
+--- Lo que se abre solo en el lobby, a quien ya ha jugado: la recompensa diaria, una vez al día y solo si está sin
+--- cobrar; y la oferta de iniciación, una única vez en la cuenta (al verla empieza su plazo). Nunca las dos seguidas,
+--- ni encima de otra ventana, de la intro o del tutorial.
+UIRoot.AUTO_WINDOW_DELAY_MS = 2500
+
+function UIRoot._auto_window(self)
+	local ctx = self.ctx
+	local s = ctx.session
+	if
+		self._auto_done
+		or self._screen ~= "title"
+		or not self._settings_in
+		or s == nil
+		or s.inventory.loaded ~= true
+		or ctx.intro == true
+		or ctx:mode() ~= UICtx.MODE_TITLE
+		or ctx:mp_waiting()
+		or self._tutorial_at ~= nil
+		or self._autostart ~= nil
+		or self._hop ~= nil
+		or self._public_after ~= nil
+		or self.tutorial.active
+		or self.title._panel_open ~= nil
+		or UICtx.msec() - (self._title_at or UICtx.msec()) < UIRoot.AUTO_WINDOW_DELAY_MS
+		or not lobby_calm(self)
+	then
+		return
+	end
+	local stats = if type(s.load_settings) == "function" then s:load_settings("stats") else nil
+	if type(stats) ~= "table" or (tonumber(stats.matches) or 0) <= 0 then
+		return
+	end
+	local today = os.time() // 86400
+	local d = s:daily()
+	if d ~= nil and d.ready and ctx:setting("daily_auto", 0) ~= today then
+		self._auto_done = true
+		ctx:set_setting("daily_auto", today)
+		self:open_daily("auto")
+		return
+	end
+	local st = s.inventory.starter
+	if type(st) == "table" and st.state == "ready" and Offers.exists("starter") then
+		self._auto_done = true
+		self:open_offer("starter", "auto")
+	end
 end
 
 --- Per-frame UI work. Each unit runs under W.guard (one failing component is reported once per
@@ -2642,6 +2767,9 @@ function UIRoot._process(self, delta: number)
 	if self.crates ~= nil and self.crates.is_open then
 		guard("CrateShop.frame", self.crates.frame, self.crates, delta)
 	end
+	if self.offers ~= nil and self.offers.is_open then
+		guard("Offers.frame", self.offers.frame, self.offers, delta)
+	end
 	self._threat_poll += delta
 	if self._threat_poll >= 1.0 then
 		self._threat_poll = 0.0
@@ -2659,6 +2787,13 @@ function UIRoot._process(self, delta: number)
 		if self.card_editor ~= nil and self.card_editor.is_open then
 			guard("CardEditor.tick", self.card_editor.tick, self.card_editor)
 		end
+		if self.daily.is_open then
+			guard("DailyReward.tick", self.daily.tick, self.daily)
+		end
+		if self.offers.is_open then
+			guard("Offers.tick", self.offers.tick, self.offers)
+		end
+		guard("UIRoot auto window", self._auto_window, self)
 		if self.arsenal ~= nil and self.arsenal.is_open then
 			guard("Arsenal.tick", self.arsenal.tick, self.arsenal)
 		end

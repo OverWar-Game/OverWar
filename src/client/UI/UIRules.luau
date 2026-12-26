@@ -117,18 +117,18 @@ UIRules.SHORT = {
 UIRules.BLURBS = {
 	city = "Room for {city} more soldiers. Your troops fight 25% harder inside its circle, which grows with each level.",
 	tankbase = "Room for {tank} tanks: each one is worth 2.5 soldiers. Your troops fight 25% harder inside its circle, which grows with each level.",
-	airbase = "Room for {plane} planes: each one is worth 4.5 soldiers. Your troops fight 25% harder inside its circle, which grows with each level.",
+	airbase = "Room for {plane} planes: each one is worth 4.5 soldiers. Flies troops up to {fly_r} tiles away, across the sea too. Your troops fight 25% harder inside its circle, which grows with each level.",
 	lab = "Researches your upgrades (key U). The more you have, the faster: each one or each level adds half the speed of the first.",
 	airport = "Anywhere on your land. Sends cargo planes to other countries' airports: both of you earn gold when they land, more the further they fly.",
 	port = "Coastal. Sends trade ships for gold and builds warships.",
 	factory = "Road hub. Trucks pay gold at every stop they pass.",
 	defense = "For soldiers: inside its circle they lose {def_mag}x the troops and take {def_cost}x the time, and it shoots them. Put another post on top to join them: it levels up (up to {post_n}), reaches further and hits harder.",
 	antitank = "For tanks: inside its circle they lose {def_mag}x the troops and take {def_cost}x the time, and it destroys some with every shot. Put it on another post to join them: one post against both types.",
-	antiair = "For planes: inside its circle they lose {def_mag}x the troops and take {def_cost}x the time, and it shoots them down. Put it on another post to join them: one post against both types.",
+	antiair = "For planes: inside its circle they lose {def_mag}x the troops and take {def_cost}x the time, and it shoots them down. It also fires at enemy transport planes within {fly_aa} tiles. Put it on another post to join them: one post against both types.",
 	sam = "Shoots down bombs aimed within {sam_r} tiles. Each shot takes down one bomb, or one warhead of a MIRV that has split, then reloads. Each level adds a shot.",
 	silo = "Required to launch bombs. Each level holds one more.",
 	warship = "Patrols where you send it: sinks transports, then warships, and captures trade ships. Heals at your ports.",
-	fighter = "Takes off from your nearest airport and patrols where you send it: captures the cargo planes flying to other countries' airports and fights enemy fighters. Repairs at your airports.",
+	fighter = "Takes off from your nearest airport and patrols where you send it: shoots down enemy transport planes, sinks their transports, captures the cargo planes flying to other countries' airports and fights enemy fighters. It barely scratches a warship. Repairs at your airports.",
 	atom = "Small blast that wipes troops and structures and leaves a red-hot crater of free land.",
 	hydrogen = "Massive blast. Anything inside is erased.",
 	mirv = "Splits into up to {mirv_n} warheads that rain over one nation.",
@@ -160,6 +160,8 @@ function UIRules.blurb(kind: string): string
 		tank = T().fmt_troops(War().BARRACKS_TROOPS[1]),
 		plane = T().fmt_troops(War().BARRACKS_TROOPS[2]),
 		def_r = tostring(Defs.round(R.defense_range())),
+		fly_r = tostring(Defs.round(War().FLIGHT_RANGE_FULL / R.K_LIN)),
+		fly_aa = tostring(Defs.round(War().POST_AIR_REACH_FULL / R.K_LIN)),
 		post_n = tostring(R.POST_MAX_LEVEL),
 		def_mag = tostring(Defs.round(R.DEFENSE_POST_MAG)),
 		def_cost = tostring(Defs.round(R.DEFENSE_POST_COST)),
@@ -193,6 +195,7 @@ function UIRules.new(c: any)
 	self._warships = 0
 	self._fighters = 0
 	self._transports = 0
+	self._flights = 0
 	self._counted_owner = -1
 	--- rival -> tick of its last attack on us seen (note_attacks)
 	self._hit_tick = {}
@@ -380,6 +383,7 @@ function UIRules.recount(self: any)
 	self._warships = 0
 	self._fighters = 0
 	self._transports = 0
+	self._flights = 0
 	local s = self.ctx.state
 	local me = self.ctx:me()
 	self._counted_owner = me
@@ -399,6 +403,8 @@ function UIRules.recount(self: any)
 				self._fighters += 1
 			elseif u.kind == Defs.U_TRANSPORT then
 				self._transports += 1
+			elseif u.kind == Defs.U_AIRLIFT then
+				self._flights += 1
 			end
 		end
 	end
@@ -445,6 +451,8 @@ function UIRules.on_unit(self: any, kind: number, owner_id: number, delta: numbe
 		self._fighters = math.max(0, self._fighters + delta)
 	elseif kind == Defs.U_TRANSPORT then
 		self._transports = math.max(0, self._transports + delta)
+	elseif kind == Defs.U_AIRLIFT then
+		self._flights = math.max(0, self._flights + delta)
 	end
 	return true
 end
@@ -465,6 +473,45 @@ function UIRules.transports(self: any): number
 		self:recount()
 	end
 	return self._transports
+end
+
+--- Flying troops to `tile`: { ok, reason, cost } (Core/SimNaval launch_flight), or nil without an air base or
+--- where there is nothing to land on. It is offered where a boat is: on land we have no border with.
+function UIRules.flight(self: any, tile: number): any
+	local ctx = self.ctx
+	local s = ctx.state
+	local me = ctx:my()
+	if s == nil or me == nil or tile < 0 or not s.map:is_contestable(tile) then
+		return nil
+	end
+	local own = s:tile_owner(tile)
+	if own == me.id or (own ~= 0 and s:are_allies(me.id, own)) or self:struct_count(Defs.S_AIRBASE) == 0 then
+		return nil
+	end
+	local w = War()
+	local out = { ok = false, reason = "", cost = w.FLIGHT_COST }
+	local r = w.FLIGHT_RANGE_FULL / Rules().K_LIN
+	local levels, near = 0, false
+	for _, st in self:_mine(s).list[Defs.S_AIRBASE + 1] do
+		if st.active_tick <= s.tick then
+			levels += st.level
+			near = near or s.map.range_d2(st.tile, tile) <= r * r
+		end
+	end
+	if levels == 0 then
+		out.reason = "Air Base under construction"
+	elseif not near then
+		out.reason = "Too far from your air bases"
+	elseif self._flights >= w.max_flights(levels) then
+		out.reason = "All your transport planes are in the air"
+	elseif (me.gold or 0) < w.FLIGHT_COST then
+		out.reason = "Need " .. T().fmt_num(w.FLIGHT_COST - me.gold) .. " more gold"
+	elseif ctx:troops_for_ratio() < 1.0 then
+		out.reason = "No troops available"
+	else
+		out.ok = true
+	end
+	return out
 end
 
 --- Transport ships `id` may have at sea at once, upgrades included.
@@ -1141,6 +1188,8 @@ end
 --- reaches by sea, so clicking anywhere on a territory across the water works, not only its shore
 --- pixel. Searches rings out to BOAT_SNAP_FULL full-size tiles; -1 when none.
 UIRules.BOAT_SNAP_FULL = 120.0
+--- La costa es siempre de la misma masa de tierra que `tile`. Si con su dueño ya hay frontera en otra parte (una isla
+--- de un vecino), se busca en toda la isla.
 function UIRules.boat_landing(self: any, tile: number): number
 	local ctx = self.ctx
 	local s = ctx.state
@@ -1171,7 +1220,7 @@ function UIRules.boat_landing(self: any, tile: number): number
 				local x = cx + dx
 				if x >= 0 and x < W then
 					local t = y * W + x
-					if map:is_coastal(t) and s:tile_owner(t) == own and borders:can_reach_by_sea(t) then
+					if map:is_coastal(t) and s:tile_owner(t) == own and borders:can_reach_by_sea(t) and borders:same_land(t, tile) then
 						local d = dx * dx + dy * dy
 						if d < best_d then
 							best, best_d = t, d
@@ -1184,6 +1233,18 @@ function UIRules.boat_landing(self: any, tile: number): number
 		-- a hit on ring r: nothing farther than r * sqrt(2) can be closer
 		if best >= 0 and r * r >= best_d / 2 then
 			break
+		end
+	end
+	if best < 0 and own ~= 0 and borders:borders_owner(own) then
+		for j = 0, (tonumber(map.coast_count) or 0) - 1 do
+			local t = map:coast_tile(j)
+			if s:tile_owner(t) == own then
+				local dx, dy = t % W - cx, t // W - cy
+				local d = dx * dx + dy * dy
+				if d < best_d and borders:can_reach_by_sea(t) and borders:same_land(t, tile) then
+					best, best_d = t, d
+				end
+			end
 		end
 	end
 	return best
@@ -1292,9 +1353,10 @@ function UIRules._primary(self: any, tile: number): { [string]: any }
 		land = true
 	elseif own == 0 then
 		local touch = ctx.borders:region_touches_me(tile)
-		land = touch == 1 or (touch == -1 and ctx.borders:borders_owner(0))
+		land = touch == 1 or (touch == -1 and ctx.borders:borders_here(0, tile))
 	else
-		land = ctx.borders:borders_owner(own)
+		-- (en una isla suya sin frontera con nosotros, en barco, aunque la haya en otra parte)
+		land = ctx.borders:borders_here(own, tile)
 	end
 	if land then
 		out.type = if own == 0 then "expand" else "attack"
@@ -1304,9 +1366,20 @@ function UIRules._primary(self: any, tile: number): { [string]: any }
 		return out
 	end
 	local landing = self:boat_landing(tile)
+	local fl = self:flight(tile)
+	-- (both ways open: the player picks, UIInteract)
+	out.by_air = fl ~= nil and fl.ok
+	local max_boats = self:max_boats()
+	if fl ~= nil and (landing < 0 or (fl.ok and self:transports() >= max_boats)) then
+		out.type = "fly"
+		out.ok = fl.ok
+		out.reason = fl.reason
+		out.verb = "Air landing"
+		out.icon = "plane"
+		return out
+	end
 	if landing >= 0 then
 		out.boat_tile = landing
-		local max_boats = self:max_boats()
 		if self:transports() >= max_boats then
 			out.type = "boat"
 			out.reason = string.format("All %d transports at sea", max_boats)
@@ -1331,6 +1404,8 @@ function UIRules.primary_intent(self: any, tile: number, action: { [string]: any
 		return { type = "attack", tile = tile, ratio = self.ctx:order_ratio(), troops = self.ctx:order_split() }
 	elseif ty == "boat" then
 		return { type = "boat", tile = tonumber(action.boat_tile) or tile, ratio = self.ctx:order_ratio(), troops = self.ctx:order_split() }
+	elseif ty == "fly" then
+		return { type = "fly", tile = tile, ratio = self.ctx:order_ratio(), troops = self.ctx:order_split() }
 	end
 	return {}
 end
@@ -1352,6 +1427,8 @@ function UIRules.confirm_text(self: any, action: { [string]: any }): string
 			return "Boat launched with " .. troops
 		end
 		return string.format("Invading %s by sea with %s", s:owner_name(target), troops)
+	elseif ty == "fly" then
+		return "Plane taking off with " .. troops
 	end
 	return ""
 end
@@ -1604,12 +1681,12 @@ function UIRules.radial_items(self: any, tile: number): { { [string]: any } }
 
 	if playing and land and own ~= me and not s:are_allies(me, own) then
 		local p = self:primary(tile)
-		local is_boat = tostring(p.type) == "boat"
+		local is_boat = tostring(p.type) == "boat" or tostring(p.type) == "fly"
 		local verb = if own == 0 then "Expand" else "Attack"
 		local atk =
 			{ id = "attack", label = verb, icon = "attack", ok = p.ok and not is_boat, reason = "", danger = false }
 		if is_boat then
-			atk.reason = "No land border: send a boat"
+			atk.reason = if p.type == "fly" then "No border or sea route" else "No land border: send a boat"
 		elseif not p.ok then
 			atk.reason = tostring(p.reason)
 		end
@@ -1627,6 +1704,10 @@ function UIRules.radial_items(self: any, tile: number): { { [string]: any } }
 			boat.ok = true
 		end
 		table.insert(items, boat)
+		local fl = if is_boat then self:flight(tile) else nil
+		if fl ~= nil then
+			table.insert(items, { id = "fly", label = "Plane", icon = "plane", ok = fl.ok, reason = fl.reason, danger = false, cost = fl.cost })
+		end
 	end
 
 	if playing and own ~= me and me ~= 0 then

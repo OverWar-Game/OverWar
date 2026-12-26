@@ -796,7 +796,8 @@ end
 function UICtx.send(self: any, intent: { [string]: any })
 	-- under a troop floor every attack is held to what may go, whoever built the order; one with
 	-- nothing to send is not sent at all
-	if self.troop_floor ~= nil and intent.troops ~= nil and (intent.type == "attack" or intent.type == "boat") then
+	local march = intent.type == "attack" or intent.type == "boat" or intent.type == "fly"
+	if self.troop_floor ~= nil and intent.troops ~= nil and march then
 		-- (a custom split: held to the floor by order_shares already)
 		local _, k = self:order_shares()
 		if k < 1 - 1e-6 then
@@ -805,7 +806,7 @@ function UICtx.send(self: any, intent: { [string]: any })
 		if k <= 0.001 then
 			return
 		end
-	elseif self.troop_floor ~= nil and (intent.type == "attack" or intent.type == "boat") then
+	elseif self.troop_floor ~= nil and march then
 		local share = math.min(tonumber(intent.ratio) or self.ratio, self:floor_share())
 		if share < self.ratio - 1e-6 then
 			self.floor_held:Fire()

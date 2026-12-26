@@ -35,6 +35,7 @@ local U_WARSHIP = Defs.U_WARSHIP
 local U_TRUCK = Defs.U_TRUCK
 local U_CARGO = Defs.U_CARGO
 local U_FIGHTER = Defs.U_FIGHTER
+local U_AIRLIFT = Defs.U_AIRLIFT
 local T_LAKE = Defs.T_LAKE
 
 local SCAN_TICKS = 3
@@ -572,7 +573,7 @@ function SimWarships.install(C)
 		local gw = self._ship_gw
 		for i = 1, n do
 			local u = list[i]
-			if u.dead or u.kind == U_TRUCK or u.kind == U_CARGO or u.kind == U_FIGHTER then
+			if u.dead or u.kind == U_TRUCK or u.kind == U_CARGO or u.kind == U_FIGHTER or u.kind == U_AIRLIFT then
 				ship_pos[i] = -1
 				continue
 			end
@@ -842,21 +843,30 @@ function SimWarships.install(C)
 
 	function C:_hit(s: Shell, t)
 		local o_name = self.o_name
-		local who = if s.kind ~= 1
-			then string.format("%s's warship", o_name[s.owner])
-			else string.format("%s's defenses", o_name[s.owner])
+		local plane = s.kind >= 2
+		local who = string.format(
+			if plane then "%s's fighter" elseif s.kind == 1 then "%s's defenses" else "%s's warship",
+			o_name[s.owner]
+		)
 		if t.kind == U_TRANSPORT then
 			self:remove_unit(t, Defs.DEL_DESTROYED)
 			self:msg(t.owner, Defs.MSG_BAD, string.format("%s sank your transport", who))
-			if s.kind == 0 then
+			if s.kind ~= 1 then
 				self:msg(
 					s.owner,
 					Defs.MSG_GOOD,
-					string.format("Your warship sank a transport from %s", o_name[t.owner])
+					string.format(
+						if plane then "Your fighter sank a transport from %s" else "Your warship sank a transport from %s",
+						o_name[t.owner]
+					)
 				)
 			end
 			self:_record_kill(s, U_TRANSPORT)
 			self:_on_transport_sunk(t, s.owner)
+		elseif t.kind == U_AIRLIFT then
+			if self:hit_airlift(t, s.owner) then
+				self:_record_kill(s, U_TRANSPORT)
+			end
 		elseif t.kind == U_WARSHIP then
 			t.hp = math.max(0, t.hp - s.damage)
 			self:_mark_hp(t.uid)

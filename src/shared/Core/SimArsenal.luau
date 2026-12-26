@@ -343,7 +343,7 @@ function SimArsenal.install(C)
 			end
 			if kind ~= N_SHELL then
 				for _, u in self.unit_list do
-					if not u.dead and u.owner == o and u.kind == U_TRANSPORT then
+					if not u.dead and u.owner == o and (u.kind == U_TRANSPORT or u.kind == Defs.U_AIRLIFT) then
 						u.troops *= keep
 					end
 				end

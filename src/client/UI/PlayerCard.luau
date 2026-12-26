@@ -158,6 +158,7 @@ function PlayerCard.set(self, d: any)
 	local ranked = not plain and d.points ~= nil
 	local card = Cards.card(d.card)
 	self._card = card
+	self._bg.Image = Cards.image(card)
 	local rar = Cards.RARITIES[card.rarity]
 	local medal = if d.place ~= nil then PlayerCard.MEDALS[d.place] else nil
 	for _, i in { self._bg, self._shade, self._face, self._name, self._title } do

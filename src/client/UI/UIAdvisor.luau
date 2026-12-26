@@ -338,6 +338,8 @@ function UIAdvisor.on_unit_added(self: any, uid: number)
 	end
 	if u.kind == Defs.U_TRANSPORT then
 		ctx:sfx("boat")
+	elseif u.kind == Defs.U_AIRLIFT then
+		ctx:sfx("front_plane")
 	elseif u.kind == Defs.U_WARSHIP or u.kind == Defs.U_FIGHTER then
 		self.ui.bar:refresh_buttons()
 		if u.kind == Defs.U_WARSHIP then
@@ -345,12 +347,7 @@ function UIAdvisor.on_unit_added(self: any, uid: number)
 			return
 		end
 		ctx:sfx("fighter", -8.0)
-		-- (just launched by hand: selected, its circle drawn, ready to be moved)
-		local inter = self.ui.interact
-		if inter._launched ~= nil and UICtx.msec() - inter._launched < 4000 and inter.aim_kind == "" then
-			inter:select_unit(uid)
-		end
-		inter._launched = nil
+		-- (sale sin elegir, como los barcos: su círculo solo se ve cuando se toca para moverlo)
 	end
 end
 

@@ -47,6 +47,7 @@ local U_WARSHIP = Defs.U_WARSHIP
 local U_TRUCK = Defs.U_TRUCK
 local U_CARGO = Defs.U_CARGO
 local U_FIGHTER = Defs.U_FIGHTER
+local U_AIRLIFT = Defs.U_AIRLIFT
 
 -- Spatial buckets of SCELL x SCELL tiles (self._scw x self._sch per map).
 local SCELL = 32
@@ -212,6 +213,7 @@ function Unit.new(): Unit
 		heading = 0.0,
 		turn_tick = 0,
 		gun_tick = 0,
+		graze_tick = 0,
 		missile_tick = 0,
 		-- ... the rival fighter it was ordered after (uid), and the last tick it was hit
 		chase_uid = 0,
@@ -349,7 +351,7 @@ function SimStructures.install(C)
 		if tpt < 1 then
 			tpt = 1
 		end
-		if n == 2 and (u.kind == U_CARGO or u.kind == U_FIGHTER) then
+		if n == 2 and (u.kind == U_CARGO or u.kind == U_FIGHTER or u.kind == U_AIRLIFT) then
 			-- (a plane flies straight from one end to the other)
 			local W = self.W
 			local a, b = path[1], path[2]

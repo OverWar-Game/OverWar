@@ -229,7 +229,7 @@ function SimAI:tick(sim)
 	end
 	local owner = sim.owner
 	for _, u in sim.unit_list do
-		if not u.dead and u.kind == U_TRANSPORT and (o_kind[u.owner] == KIND_NATION or sim.o_bot[u.owner] == 1) then
+		if not u.dead and (u.kind == U_TRANSPORT or u.kind == Defs.U_AIRLIFT) and (o_kind[u.owner] == KIND_NATION or sim.o_bot[u.owner] == 1) then
 			local tg = readi32(owner, u.target_tile * 4)
 			if tg > 0 and o_kind[tg] == KIND_HUMAN then
 				pairs_[u.owner * 1024 + tg] = true
@@ -570,7 +570,14 @@ end
 -- in the same tick can't both slip under MAX_AI_WARS_ON_HUMAN).
 function SimAI:_boat_at(sim, id: number, tile: number, ratio: number): boolean
 	local tg = readi32(sim.owner, tile * 4)
-	local ok = sim:launch_boat(id, tile, ratio)
+	-- (by air now and then, once it has an air base in reach and gold to spare)
+	local ok = tg > 0
+		and sim.o_alevel[id * 16 + Defs.S_AIRBASE] > 0
+		and sim.o_gold[id] > 6 * War.FLIGHT_COST
+		and sim.rng:randf() < 0.35
+		and sim:flight_base(id, tile) ~= nil
+		and sim:launch_flight(id, tile, ratio)
+	ok = ok or sim:launch_boat(id, tile, ratio)
 	if ok and tg > 0 and sim:is_human(tg) and sim:attack_between(id, tg) == nil then
 		self.attackers_on[tg] += 1
 	end

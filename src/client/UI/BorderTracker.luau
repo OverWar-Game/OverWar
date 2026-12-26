@@ -6,8 +6,62 @@
 -- Flat maps: the grid size comes from the bound state's map; tiles on an edge simply have
 -- fewer neighbours (nothing wraps).
 
+local Defs = (require("./UITheme") :: any).core("Defs")
+
 local BorderTracker = {}
 BorderTracker.__index = BorderTracker
+
+--- La masa de tierra de cada casilla, numerada (0: agua): { [mapa] = i32 por casilla }. Se calcula una vez por mapa.
+local masses = setmetatable({}, { __mode = "k" }) :: any
+
+local function mass_of(map: any): buffer?
+	local got = masses[map]
+	if got ~= nil then
+		return got
+	end
+	local terrain = map.terrain
+	if typeof(terrain) ~= "buffer" then
+		return nil
+	end
+	local W, H = map.W, map.H
+	local n = W * H
+	local lab = buffer.create(n * 4)
+	local parent = { 1 }
+	local count = 0
+	local function root(a: number): number
+		while parent[a] ~= a do
+			parent[a] = parent[parent[a]]
+			a = parent[a]
+		end
+		return a
+	end
+	for i = 0, n - 1 do
+		if buffer.readu8(terrain, i) >= Defs.T_PLAINS then
+			local left = if i % W > 0 then buffer.readi32(lab, (i - 1) * 4) else 0
+			local up = if i >= W then buffer.readi32(lab, (i - W) * 4) else 0
+			local l = if left > 0 then left else up
+			if l == 0 then
+				count += 1
+				parent[count] = count
+				l = count
+			elseif left > 0 and up > 0 and left ~= up then
+				local a, b = root(left), root(up)
+				if a ~= b then
+					parent[math.max(a, b)] = math.min(a, b)
+				end
+			end
+			buffer.writei32(lab, i * 4, l)
+		end
+	end
+	for i = 0, n - 1 do
+		local l = buffer.readi32(lab, i * 4)
+		if l > 0 then
+			buffer.writei32(lab, i * 4, root(l))
+		end
+	end
+	masses[map] = lab
+	return lab
+end
 
 function BorderTracker.new()
 	local self = setmetatable({}, BorderTracker)
@@ -17,6 +71,8 @@ function BorderTracker.new()
 	self.border = {} :: { [number]: boolean }
 	self._neighbours = {} :: { [number]: boolean }
 	self._bodies = {} :: { [number]: boolean }
+	--- con quién hay frontera en cada masa de tierra: { [masa * 1024 + dueño] = true } (0 = tierra libre)
+	self._fronts = {} :: { [number]: boolean }
 	self._touches_neutral = false
 	self._dirty = true
 	self._computed_msec = -100000
@@ -88,6 +144,7 @@ function BorderTracker.bind(self: any, s: any, owner_id: number)
 	if s ~= nil and s.map ~= nil then
 		self.W = s.map.W or s.map.width or 1
 		self.H = s.map.H or s.map.height or 1
+		mass_of(s.map) -- (ahora, y no a media partida)
 	end
 	local TILE_COUNT = self.W * self.H
 	if s == nil or owner_id <= 0 then
@@ -207,6 +264,7 @@ function BorderTracker._refresh(self: any)
 	self._dirty = false
 	table.clear(self._neighbours)
 	table.clear(self._bodies)
+	table.clear(self._fronts)
 	self._touches_neutral = false
 	local s = self.state
 	if s == nil then
@@ -232,6 +290,10 @@ function BorderTracker._note(self: any, o: number, t: number, map: any)
 	if o == self.me then
 		return
 	end
+	local lab = mass_of(map)
+	if lab ~= nil and (o ~= 0 or map:is_contestable(t)) then
+		self._fronts[buffer.readi32(lab, t * 4) * 1024 + o] = true
+	end
 	if o == 0 then
 		if
 			not self._touches_neutral
@@ -251,6 +313,21 @@ function BorderTracker.borders_owner(self: any, id: number): boolean
 		return self._touches_neutral
 	end
 	return self._neighbours[id] == true
+end
+
+--- ¿Hay frontera con `id` en la misma masa de tierra que `tile`? (Una isla suya aparte no cuenta: ahí se va en barco.)
+function BorderTracker.borders_here(self: any, id: number, tile: number): boolean
+	if not self:borders_owner(id) then
+		return false
+	end
+	local lab = mass_of(self.state.map)
+	return lab == nil or self._fronts[buffer.readi32(lab, tile * 4) * 1024 + id] == true
+end
+
+--- ¿Son las dos casillas de la misma masa de tierra?
+function BorderTracker.same_land(self: any, a: number, b: number): boolean
+	local lab = mass_of(self.state.map)
+	return lab == nil or buffer.readi32(lab, a * 4) == buffer.readi32(lab, b * 4)
 end
 
 --- Neighbour owner ids, ascending (deterministic order).

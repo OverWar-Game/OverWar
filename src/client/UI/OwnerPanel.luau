@@ -27,6 +27,12 @@ local BUTTONS = {
 	{ "EN TU CUENTA" },
 	{ { "Desbloquear todo", "unlock" }, { "Quitármelo todo", "clear", nil, "Toca otra vez: te quedas sin nada, como un jugador nuevo" } },
 	{ { "+100.000 estrellas", "stars", 100000 }, { "10 cajas de cada una", "crates", 10 } },
+	{ "RECOMPENSA DIARIA, PACK Y PASES" },
+	{ { "Ver recompensa diaria", "see", "daily" }, { "Ver pack de iniciación", "see", "starter" } },
+	{ { "Ver pase VIP", "see", "vip" }, { "Ver pase semanal", "see", "club" } },
+	{ { "Pasar al día siguiente", "daily_next" }, { "Diaria desde el día 1", "daily_reset" } },
+	{ { "Poner o quitar el VIP", "test_vip" }, { "Pase semanal: +7 días", "club_add" } },
+	{ { "Pase semanal: que queden 2 h", "club_hour" }, { "Quitar el pase semanal", "club_off" } },
 	{ "COMO LO VEN LOS DEMÁS" },
 	{ { "Entrar como jugador nuevo", "new_player" } },
 }
@@ -193,6 +199,20 @@ function OwnerPanel.run(self, name: string, value: any)
 		self.gui.Enabled = self.is_open
 		if why ~= nil then
 			self:say(why)
+		end
+		return
+	end
+	if name == "see" then
+		-- las ventanas de las ofertas, solo para verlas (las de verdad salen cuando existan en Roblox)
+		if self.ui._screen ~= "title" or self.ui.ctx:mp_waiting() then
+			self:say("Vuelve al menú principal y toca otra vez.")
+			return
+		end
+		self:toggle()
+		if value == "daily" then
+			self.ui:open_daily("button")
+		else
+			self.ui:open_offer(value, "owner", true)
 		end
 		return
 	end

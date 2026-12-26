@@ -60,6 +60,8 @@ function SimWar.install(C: any)
 		self.o_perks = filled(MAXO, 0)
 		self.o_rperk = filled(MAXO, -1)
 		self.o_rwork = filled(MAXO, 0.0)
+		--- 1: its upgrades are researched on their own, the cheapest first (intent "auto_perk")
+		self.o_rauto = filled(MAXO, 0)
 		self.o_rnext = filled(MAXO, -1)
 		self.o_blitz_until = filled(MAXO, 0)
 		self.o_blitz_ready = filled(MAXO, 0)
@@ -398,6 +400,26 @@ function SimWar.install(C: any)
 		return true
 	end
 
+	--- The cheapest upgrade `id` can start right now (of those that cost the same, the first), -1 none.
+	function C.cheapest_perk(self: any, id: number, labs: number): number
+		local best, cost = -1, math.huge
+		for p = 0, War.PERK_COUNT - 1 do
+			local c = War.perk_cost(p)
+			if c < cost and War.perk_block(self.o_perks[id], self.o_gold[id], labs, -1, p) == "" then
+				best, cost = p, c
+			end
+		end
+		return best
+	end
+
+	--- Turns `id`'s automatic research on or off.
+	function C.set_auto_perk(self: any, id: number, on: boolean)
+		if self.o_kind[id] ~= KIND_TRIBE then
+			self.o_rauto[id] = if on then 1 else 0
+			self._intel_now = true
+		end
+	end
+
 	--- Upgrade `p` is `id`'s from now on.
 	function C.give_perk(self: any, id: number, p: number)
 		self.o_perks[id] = bit32.bor(self.o_perks[id], bit32.lshift(1, p))
@@ -411,8 +433,9 @@ function SimWar.install(C: any)
 
 	function C._research_tick(self: any)
 		local o_rperk, o_rnext, o_rwork = self.o_rperk, self.o_rnext, self.o_rwork
+		local o_rauto = self.o_rauto
 		for id = 1, self.owner_total do
-			if (o_rperk[id] < 0 and o_rnext[id] < 0) or self.o_alive[id] == 0 then
+			if (o_rperk[id] < 0 and o_rnext[id] < 0 and o_rauto[id] == 0) or self.o_alive[id] == 0 then
 				continue
 			end
 			local labs = self:labs(id)
@@ -439,6 +462,12 @@ function SimWar.install(C: any)
 					self:_start_perk(id, q)
 				elseif block ~= "gold" then
 					o_rnext[id] = -1
+				end
+			elseif o_rauto[id] == 1 and o_rperk[id] < 0 then
+				-- (what the player chose goes first, above)
+				local best = self:cheapest_perk(id, labs)
+				if best >= 0 then
+					self:_start_perk(id, best)
 				end
 			end
 		end
@@ -475,16 +504,49 @@ function SimWar.install(C: any)
 			+ fa * (if l2 > 0 then math.max(rest, 1.0 + up * (l2 - 1)) else rest)
 	end
 
-	--- Every post with an enemy conquering inside its circle fires every POST_RELOAD ticks.
+	--- Every post with an enemy conquering inside its circle fires every POST_RELOAD ticks; an anti-air one
+	--- at the enemy transport planes that fly by first.
 	function C._posts_tick(self: any)
 		local list = self.post_list
 		if #list == 0 then
 			return
 		end
 		local tick = self.tick
+		local flights = nil :: { any }?
+		local reach = War.POST_AIR_REACH_FULL / self.R.K_LIN
 		for _, s in list do
 			if s.dead or s.next_fire > tick then
 				continue
+			end
+			if flights == nil then
+				flights = {}
+				for _, u in self.unit_list do
+					if not u.dead and u.kind == Defs.U_AIRLIFT then
+						table.insert(flights :: { any }, u)
+					end
+				end
+			end
+			if #(flights :: { any }) > 0 then
+				local _, _, air = War.post_counts(s.kind, s.mix, s.level)
+				local shot = false
+				if air > 0 then
+					for _, u in flights :: { any } do
+						if u.dead or u.owner == s.owner or self:allied(u.owner, s.owner) then
+							continue
+						end
+						local ut = self:unit_tile(u)
+						if self.range_d2(s.tile, ut) <= reach * reach then
+							s.next_fire = tick + War.POST_RELOAD
+							local _, n = self:hit_airlift(u, s.owner)
+							self:ev({ Ev.POST_SHOT, s.sid, ut, n, 2 })
+							shot = true
+							break
+						end
+					end
+				end
+				if shot then
+					continue
+				end
 			end
 			local a = if s.foe_tick ~= nil and tick - s.foe_tick <= 5 then self.attack_by_id[s.foe] else nil
 			if a == nil or a.dead or a.troops < 1.0 then
@@ -542,7 +604,7 @@ function SimWar.install(C: any)
 			end
 		end
 		for _, u in self.unit_list do
-			if not u.dead and out[u.owner] ~= nil and u.kind == Defs.U_TRANSPORT then
+			if not u.dead and out[u.owner] ~= nil and (u.kind == Defs.U_TRANSPORT or u.kind == Defs.U_AIRLIFT) then
 				out[u.owner] += War.military(u.troops, u.ft, u.fa, perks[u.owner])
 			end
 		end
@@ -1157,7 +1219,7 @@ function SimWar.install(C: any)
 		self:ev({
 			Ev.INTEL, to, id, level, until_tick, s, t, a, gold, income, cs, ct, ca, mask, labs, nuke,
 			mk, mp, mv, mg, md, bu, br, sr, if level < 5 and self.intel[to * 1024 + id] ~= nil then self.intel[to * 1024 + id][1] else 0,
-			rp, rf, re, rn, power,
+			rp, rf, re, rn, power, if level == 9 then self.o_rauto[id] else 0,
 		})
 	end
 

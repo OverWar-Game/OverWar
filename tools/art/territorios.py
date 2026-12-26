@@ -1,4 +1,4 @@
-"""Los fondos de territorio (Data/Lands): 20 dibujos que se repiten sobre la tierra del jugador, un pixel por casilla.
+"""Los fondos de territorio (Data/Lands): 27 dibujos que se repiten sobre la tierra del jugador, un pixel por casilla.
 Cada casilla es un numero: 0 = el suelo; 1..n = las capas del dibujo (`layers`): un tono del suelo (positivo mas claro,
 negativo mas oscuro) o un color fijo. Cada fondo tiene su color de suelo (GROUND), con un poco del color del jugador
 (KEEP, en Data/Cosmetics); el pais se reconoce por su frontera, que sigue siendo del color del jugador.
@@ -139,14 +139,84 @@ def crown():
     a=wrapdraw(n,lambda d,P,s:(cr(d,P,s,12,13,.82),cr(d,P,s,36,37,.82))); x,y=grid(n)
     v=np.minimum((x+y)%24,(-(x+y))%24); u=np.minimum((x-y)%24,(y-x)%24); m[(v>11.4)|(u>11.4)]=1
     m[a>.45]=2; sh=shade(m); m[(m<2)&(sh==2)]=3; return m,[A(0x2A2C36),A(0xEDC152),A(0x040507)]
+# --- los que no se venden: el del pase VIP y los del club, uno cada mes (Data/Subscription.SKINS) -------------------
+def gem(d,P,s,cx,cy,r,part):
+    """un brillante de frente: part 0 entero, 1 facetas claras, 2 brillo"""
+    p=lambda *q:[P(cx+a*r,cy+b*r) for a,b in q]
+    if part==0: d.polygon(p((-.62,-.72),(.62,-.72),(1,-.22),(0,1),(-1,-.22)),fill=255)
+    elif part==1:
+        for q in(((-.62,-.72),(-.3,-.22),(-1,-.22)),((.62,-.72),(.3,-.22),(1,-.22)),((-.3,-.22),(.3,-.22),(0,1)),((-.3,-.22),(0,-.72),(.3,-.22))): d.polygon(p(*q),fill=255)
+    else: d.polygon(p((-.3,-.22),(0,-.72),(.3,-.22)),fill=255); d.polygon(p((-.62,-.72),(-.3,-.22),(-.72,-.32)),fill=255)
+def vip():
+    n=48; x,y=grid(n); m=zz(n); c=24
+    u=(x+y+1)%c; v=(x-y)%c; du=np.minimum(u,c-u); dv=np.minimum(v,c-v); m[(du<1.5)|(dv<1.5)]=1; m[(du<.62)|(dv<.62)]=2; m[(du+dv)<=2.8]=2
+    f=lambda k:wrapdraw(n,lambda d,P,s:[gem(d,P,s,a+.5,b+.5,6.2,k) for a,b in((12,0),(0,12),(36,0),(24,12),(12,24),(0,36),(36,24),(24,36),(48,12),(48,36),(12,48),(36,48))][0])
+    for k in range(3): m[f(k)>.5]=3+k
+    return m,[T(-.42),A(0xF0C860),A(0x3FA9E8),A(0xA8E6FF),A(0xFFFFFF)]
+def aurora():
+    n=64; x,y=grid(n); m=zz(n); w=2*np.pi/n
+    for i,(px,py) in enumerate(((7,5),(23,12),(41,3),(55,17),(12,34),(33,40),(50,33),(60,50),(20,58),(38,60),(3,48))):
+        r=np.hypot(np.minimum(abs(x-px),n-abs(x-px)),np.minimum(abs(y-py),n-abs(y-py))); m[r<(1.1 if i%3==0 else .7)]=7
+    for k,(y0,a,b,ph) in enumerate(((26,6,2.4,.4),(58,5,3,2.3))):
+        e=y0+a*np.sin(x*w+ph)+b*np.sin(3*x*w+ph*2); t=(e-y)%n; h=15+5*np.sin(2*x*w+ph)+2.5*np.sin(7*x*w)
+        m[t<h]=1+3*k; m[t<h*.58]=2+3*k; m[t<h*.2]=3+3*k
+    return m,[A(0x14584E),A(0x23A67A),A(0x9CFFC4),A(0x3A2A74),A(0x7A4FD0),A(0xE3B4FF),A(0xF4FBFF)]
+def fireworks():
+    n=64; m=zz(n)
+    for k,(cx,cy,R,rays) in enumerate(((19,20,17,16),(49,46,15,14),(50,12,8.5,10),(17,51,9,10))):
+        a=2*np.pi*(np.arange(rays)+.25*k)/rays; q=lambda r,t:(cx+r*np.cos(t),cy+r*np.sin(t))
+        ln=wrapdraw(n,lambda d,P,s:[d.line([P(*q(R*.24,t)),P(*q(R*(.8 if i%2 else .66),t))],fill=255,width=int((1.3 if R>10 else 1.05)*s)) for i,t in enumerate(a)])
+        dt=wrapdraw(n,lambda d,P,s:[d.ellipse([P(*[v-z for v,z in zip(q(R*(1 if i%2 else .84),t),(e,e))]),P(*[v+e for v in q(R*(1 if i%2 else .84),t)])],fill=255) for i,t in enumerate(a) for e in((1.25 if R>10 else .95),)])
+        c=(0,1,2,0)[k]; m[ln>.42]=1+c; m[dt>.42]=4
+        m[wrapdraw(n,lambda d,P,s:d.ellipse([P(cx-1.6,cy-1.6),P(cx+1.6,cy+1.6)],fill=255))>.5]=4
+    return m,[A(0xFFB83C),A(0xFF5C8E),A(0x4CC8FF),A(0xFFF6D8)]
+def scales():
+    n=32; x,y=grid(n); m=zz(n)
+    for row in range(6,-4,-1):
+        for col in range(-1,4):
+            cx=col*16+(8 if row%2 else 0)+7.5; cy=row*8-.5; dx=np.abs(x-cx); dy=y-cy; h=17.5*(1-(np.minimum(dx/8.6,1))**2.4); ok=(dx<8.6)&(dy>=-1)&(dy<h)
+            m[ok]=0; m[ok&(dy<h*.62)]=1; m[ok&(dx<4.6-dy*.22)&(dx>2.7-dy*.2)&(dy<h-4)]=2; m[ok&(dy>h-2.6)]=3; m[ok&(dy>h-1)]=4
+    return m,[A(0xC4241C),A(0xE8553A),A(0xF6BE4C),A(0x3A0808)]
+def jade():
+    n=32; m=zz(n); q=((1,1),(14,1),(14,14),(4,14),(4,4),(11,4),(11,11),(7,11),(7,7.6))
+    def f(d,P,s):
+        for ox in(0,16):
+            for oy in(0,16):
+                fl=(ox+oy)%32!=0; d.line([P(ox+(15.6-a if fl else a+.4),oy+b+.4) for a,b in q],fill=255,width=int(1.45*s),joint="curve")
+    a=wrapdraw(n,f); m[a>.45]=2; sh=shade(m); m[(m==0)&(sh==2)]=1; return m,[T(-.5),A(0x9DF0C4)]
+def blossom():
+    n=64; m=zz(n)
+    def fl(d,P,s,cx,cy,r,rot,part):
+        for i in range(5):
+            t=rot+i*2*np.pi/5; c,sn=np.cos(t),np.sin(t); w=lambda u,v:P(cx+r*(u*c-v*sn),cy+r*(u*sn+v*c))
+            if part==0: d.polygon([w(*p) for p in((.08,0),(.35,.3),(.68,.37),(.95,.22),(.84,0),(.95,-.22),(.68,-.37),(.35,-.3))],fill=255)
+            elif part==1: d.line([w(.1,0),w(.5,0)],fill=255,width=int(r*.13*s))
+        if part==2: d.ellipse([P(cx-r*.15,cy-r*.15),P(cx+r*.15,cy+r*.15)],fill=255)
+    F=((17,17,13,.2),(47,42,14,.9),(48,10,8,.5),(14,48,8.5,1.1))
+    def br(d,P,s): d.line([P(*p) for p in((-4,38),(10,33),(22,36),(34,28),(46,27),(60,38))],fill=255,width=int(1.7*s),joint="curve"); d.line([P(34,28),P(40,20),P(48,12)],fill=255,width=int(1.2*s)); d.line([P(10,33),P(15,22)],fill=255,width=int(1.2*s)); d.line([P(22,36),P(17,46)],fill=255,width=int(1.2*s))
+    m[wrapdraw(n,br)>.45]=1
+    m[wrapdraw(n,lambda d,P,s:[d.ellipse([P(a-1.7,b-1),P(a+1.7,b+1)],fill=255) for a,b in((31,54),(33,6),(3,60),(61,24),(28,60),(4,3))])>.45]=2
+    for k in range(3): m[wrapdraw(n,lambda d,P,s:[fl(d,P,s,*f,k) for f in F])>.45]=(2,3,4)[k]
+    return m,[A(0x1C2230),A(0xFFC2D8),A(0xE8608F),A(0xFFE9A0)]
+def neon():
+    n=48; x,y=grid(n); h=np.sqrt(3); s=n/6; a=(x+.5)/s; b=(y+.5)/n*2*h
+    def cell(ox,oy):
+        u=(a-ox+1.5)%3-1.5; v=(b-oy+.5*h)%h-.5*h; return np.maximum(np.abs(v),np.abs(u)*h/2+np.abs(v)/2)/(h/2),u,v
+    d0,u0,v0=cell(0,0); d1,u1,v1=cell(1.5,h/2); c=d0<d1; d=np.where(c,d0,d1); u=np.where(c,u0,u1); v=np.where(c,v0,v1)
+    t=np.arctan2(v,u)%(2*np.pi); f=(t//(2*np.pi/3)).astype(int); m=f+1      # tres caras: un cubo
+    sp=np.min([np.where(np.cos(t-k)>0,np.abs(np.sin(t-k)),1)*np.hypot(u,v) for k in(0,2*np.pi/3,4*np.pi/3)],0)
+    m[(sp<.12)|(d>.88)]=4; m[sp<.05]=5; m[d>.955]=6; return m,[A(0x1A1240),A(0x33206E),A(0x120C2C),A(0x5A2AA8),A(0xFF5CE0),A(0x54F0FF)]
 LIST=[("march","Marching Lines","common",march),("trench","Trenches","common",trench),("mines","Minefield","common",mines),("bunker","Bunker","common",bunker),("grid","Radar Grid","common",grille),
 ("camo","Field Camo","rare",camo),("digital","Digital Camo","rare",digital),("sea","High Tide","rare",sea),("wire","Barbed Wire","rare",wire),("armor","Armor Plates","rare",armor),
 ("topo","War Map","epic",topo),("circuit","Command Network","epic",circuit),("tiger","Tiger","epic",tiger),("stars","Star Parade","epic",stars),
 ("gold","Golden Age","legendary",gold),("lava","Scorched Earth","legendary",lava),("ice","Frozen Front","legendary",ice),("storm","Thunderstorm","legendary",storm),
-("galaxy","Galaxy","exclusive",galaxy),("crown","Black Crown","exclusive",crown)]
+("galaxy","Galaxy","exclusive",galaxy),("crown","Black Crown","exclusive",crown),
+("vip","Crown Jewels","exclusive",vip),("club_aurora","Northern Lights","exclusive",aurora),("club_fireworks","Fireworks","exclusive",fireworks),("club_scales","Dragon Scales","exclusive",scales),
+("club_jade","Jade Labyrinth","exclusive",jade),("club_blossom","Cherry Blossom","exclusive",blossom),("club_neon","Hologram","exclusive",neon)]
 STARS=dict(common=3000,rare=8000,epic=20000,legendary=60000)   # (lo exclusivo, solo con Robux: precios en Data/Products)
 GROUND=dict(march=0x6E7D38,trench=0x7C5633,mines=0xCDAA6C,bunker=0x8C9296,grid=0x0E3C38,camo=0x5E7E3C,digital=0x9DABB2,sea=0x1C6FA8,wire=0x93492A,armor=0x4A6078,
-topo=0xDCCB9E,circuit=0x0B2A40,tiger=0xE88E22,stars=0x1C2E6E,gold=0x701228,lava=0x2C1D1E,ice=0x74BCDE,storm=0x40397A,galaxy=0x1E1244,crown=0x14151B)
+topo=0xDCCB9E,circuit=0x0B2A40,tiger=0xE88E22,stars=0x1C2E6E,gold=0x701228,lava=0x2C1D1E,ice=0x74BCDE,storm=0x40397A,galaxy=0x1E1244,crown=0x14151B,
+vip=0x34145E,club_aurora=0x0C1B36,club_fireworks=0x121A44,club_scales=0xA8231E,club_jade=0x0F5F48,club_blossom=0x4F7C93,club_neon=0x1A1240)
 KEEP=.12
 def tone(c,t): return c+(1-c)*t if t>=0 else c*(1+t)
 def paint(m,layers,ground,col,al=228):
@@ -193,7 +263,7 @@ return {
 if __name__=="__main__" and "--hojas" in sys.argv: sheets(); sys.exit()
 if __name__=="__main__":
     COL=[(196,62,58),(70,140,210),(214,170,50),(92,170,90),(150,90,200)]; z=3; cw,ch=250,190
-    sheet=Image.new("RGB",(cw*5,(ch+18)*4),(12,18,26)); dr=ImageDraw.Draw(sheet); out=[]
+    sheet=Image.new("RGB",(cw*5,(ch+18)*((len(LIST)+4)//5)),(12,18,26)); dr=ImageDraw.Draw(sheet); out=[]
     for i,(id,name,rar,fn) in enumerate(LIST):
         m,layers=fn(); g=GROUND[id]
         fixed=np.isin(m,[k+1 for k,l in enumerate(layers) if "accent" in l]).mean(); print(f"{id:8} {m.shape} color fijo {fixed:.0%}")
@@ -202,7 +272,7 @@ if __name__=="__main__":
             p=paint(big,layers,g,COL[(k+i)%5]); a,b=k*W//3,(k+1)*W//3; img[:,a:b]=p[:,a:b]
         im=Image.fromarray((img*255).clip(0,255).astype(np.uint8)).resize((W*z,H*z),0).crop((0,0,cw-6,ch-6)); X,Y=(i%5)*cw,(i//5)*(ch+18); sheet.paste(im,(X+3,Y+18)); dr.text((X+5,Y+3),f"{name} ({rar})",fill=(230,230,230))
         ls=", ".join(("{ accent = 0x%06X, alpha = %d }"%(l["accent"],l["alpha"])) if "accent" in l else "{ tone = %g }"%l["tone"] for l in layers)
-        price=("stars = %d,\n\t\t"%STARS[rar] if rar in STARS else "")+'product = "land_%s"'%id
+        price=("stars = %d,\n\t\t"%STARS[rar] if rar in STARS else "")+('vip = true' if id=="vip" else 'club = true' if id.startswith("club_") else 'product = "land_%s"'%id)
         rows="\n".join('\t\t\t"%s",'%"".join("." if v==0 else str(v) for v in row) for row in m)
         out.append('\t{\n\t\tid = "land_%s",\n\t\tname = "%s",\n\t\trarity = "%s",\n\t\t%s,\n%s\t\tlayers = { %s },\n\t\tmask = {\n%s\n\t\t},\n\t},'%(id,name,rar,price,"\t\tground = 0x%06X,\n"%g,ls,rows))
     sheet.save(here+"/territorios.png")
@@ -210,6 +280,7 @@ if __name__=="__main__":
 -- Los fondos de territorio de la tienda: dibujos que se repiten sobre la tierra de quien los lleva, una
 -- letra por casilla. HECHO POR arte/territorios.py: los dibujos se cambian allí; los precios, en su STARS.
 --   '.'      el suelo: `ground`, con un poco del color del jugador (Cosmetics.KEEP)
+-- Los de `vip` (el pase VIP) y `club` (uno cada mes: Data/Subscription.SKINS) no se venden: se dan (Catalog.shown).
 --   '1'..    `layers`: un tono del suelo (`tone`, + claro, - oscuro) o un color fijo (`accent`)
 -- El país se reconoce por su frontera, que sigue siendo del color del jugador.
 return {

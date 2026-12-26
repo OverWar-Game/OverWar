@@ -210,6 +210,8 @@ function HelpOverlay._fill_rules(text: string): string
 		win = tostring(Defs.round(R.WIN_SHARE * 100.0)),
 		area = pct(War.AREA_BONUS - 1),
 		post_n = tostring(R.POST_MAX_LEVEL),
+		fly_r = tostring(War.FLIGHT_RANGE_FULL),
+		fly_cost = UITheme.fmt_cost(War.FLIGHT_COST),
 		trench = tostring(War.TRENCH_TICKS // Defs.TICK_RATE),
 		dug = pct(War.TRENCH_BONUS - 1),
 		rev = pct(War.REVENGE_MULT - 1),
@@ -256,10 +258,16 @@ HelpOverlay.SECTIONS = {
 		text = "Click a coast you can't reach by land and a transport sails from your nearest shore, landing troops for a beachhead. Warships (built from a Port) patrol where you send them: they hit transports first, then warships, then trade ships, which they capture for gold. Below {ws_retreat}% health a warship returns to port and heals near your ports; kills earn it veterancy. Click one of yours, then the sea, to move it, or an enemy ship to go after it.{post_shoot}",
 	},
 	{
+		icon = "plane",
+		color = "cyan",
+		title = "Air transport",
+		text = "With an Air Base you can fly troops across the sea to any land within {fly_r} tiles, even inland, for {fly_cost} gold. Click the spot and pick Boat or Plane. You can have one plane in the air per Air Base level. Anti-Air Posts and enemy fighters can shoot it down with everyone in it.",
+	},
+	{
 		icon = "airport",
 		color = "cyan",
 		title = "Airports",
-		text = "An Airport can go anywhere on your land and sends cargo planes to other countries' airports. When one lands, both countries earn gold: the further it flew, the more. Nobody at war with you trades with you. A Fighter, launched from an airport, patrols where you send it and captures the cargo planes flying to other countries.",
+		text = "An Airport can go anywhere on your land and sends cargo planes to other countries' airports. When one lands, both countries earn gold: the further it flew, the more. Nobody at war with you trades with you. A Fighter, launched from an airport, patrols where you send it and captures the cargo planes flying to other countries. It also shoots down transport planes and sinks transports full of enemy troops, and fights enemy fighters.",
 	},
 	{
 		icon = "defense",
@@ -283,7 +291,7 @@ HelpOverlay.SECTIONS = {
 		icon = "tree",
 		color = "cyan",
 		title = "Upgrades & missions",
-		text = "Build a Research Center, then pick an upgrade: it costs gold and takes time. More centers, or higher levels, research faster. Pick a second one and it waits in line. Lose every center and the research stops until you build another. The tree starts empty in every match.\nSecret missions and continents pay gold. Eliminate a country and you keep half of its gold.",
+		text = "Build a Research Center, then pick an upgrade: it costs gold and takes time. More centers, or higher levels, research faster. Pick a second one and it waits in line. Lose every center and the research stops until you build another. The tree starts empty in every match.\nTurn Auto-research on and the cheapest upgrade you can pay for starts on its own whenever nothing else is being researched. You can still pick others by hand.\nSecret missions and continents pay gold. Eliminate a country and you keep half of its gold.",
 	},
 	{
 		icon = "city",
@@ -303,7 +311,7 @@ HelpOverlay.SECTIONS = {
 		icon = "atom",
 		color = "red",
 		title = "Nukes & SAMs",
-		text = "A Missile Silo lets you launch bombs, Hydrogen bombs and MIRVs, and each level holds one more. Blasts erase troops and structures and leave a red-hot crater: free land that anyone can conquer again. The Radioactive Bomb's crater keeps growing for {rad} s wherever it isn't conquered back.\nSAM Launchers shoot down bombs aimed inside their range ({sam_r} tiles). Each shot takes down one bomb, or one warhead of a MIRV that has split, then reloads; each level adds a shot.",
+		text = "A Missile Silo lets you launch bombs, Hydrogen bombs and MIRVs, and each level holds one more. Blasts erase troops and structures and leave a red-hot crater: free land that anyone can conquer again. The Radioactive Bomb's crater keeps growing for {rad} s wherever it isn't conquered back.\nSAM Launchers shoot down bombs aimed inside their range ({sam_r} tiles). Each shot takes down one bomb, or one warhead of a MIRV that has split, then reloads; each level adds a shot.\nThe higher a bomb flies, the further up the map you see it. Its shadow on the ground marks where it really is, and that is what a SAM shoots at.",
 	},
 	{
 		icon = "artillery",

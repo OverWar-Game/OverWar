@@ -379,6 +379,9 @@ function TitleScreen.new(c: any)
 	--- la ficha propia (lobby y sala de espera): UIRoot abre UI/CardEditor
 	self.open_card = Signal.new()
 	self.open_arsenal = Signal.new()
+	--- la recompensa diaria, y las ofertas ("starter" | "vip" | "club": UI/Offers)
+	self.open_daily = Signal.new()
+	self.open_offer = Signal.new()
 	--- (action, user_id?) the party panel (Session.party_action)
 	self.party_action = Signal.new()
 	self.difficulty =

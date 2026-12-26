@@ -156,7 +156,7 @@ function ItemArt.new(parent: Instance, z: number, big: boolean?): any
 			local show = if big then FlagArt.big else FlagArt.show
 			show(img, it)
 		elseif it.kind == "card" then
-			img.Image = Cards.IMAGE
+			img.Image = Cards.image(it)
 		elseif it.kind == "title" then
 			txt.Text = Tr(string.upper(it.name))
 			txt.TextColor3 = Cards.RARITIES[it.rarity].color:Lerp(WHITE, 0.25)

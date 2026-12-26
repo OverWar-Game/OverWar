@@ -53,6 +53,7 @@ local RINGED = {
 local BARRACKS = { [Defs.S_CITY] = true, [Defs.S_TANKS] = true, [Defs.S_AIRBASE] = true }
 local POSTS = { [Defs.S_DEFENSE] = true, [Defs.S_ANTITANK] = true, [Defs.S_ANTIAIR] = true }
 local SUPPLY_COLOR = Color3.fromRGB(255, 196, 84)
+local FLIGHT_COLOR = Color3.fromRGB(140, 214, 255)
 local BUILD_KIND = {
 	sam = Defs.S_SAM,
 	defense = Defs.S_DEFENSE,
@@ -510,6 +511,10 @@ function RangeLayer._rebuild(self: any)
 				cls = C_OWN_HI
 			end
 		elseif BARRACKS[s[1]] then
+			-- (al construir un cuartel, solo los de su tipo: se ve cuáles hay y dónde, para mejorarlos)
+			if BARRACKS[bk] and s[1] ~= bk then
+				continue
+			end
 			if own then
 				cls = if self.supply or BARRACKS[bk] then C_SUPPLY_HI elseif auto then C_SUPPLY else -1
 			elseif not state:knows_barracks(s[2]) then
@@ -576,6 +581,10 @@ function RangeLayer._rebuild(self: any)
 			-1,
 			false
 		)
+		if bk == Defs.S_AIRBASE then
+			-- (and how far its troops fly)
+			push(self, self._aim_tile, VR.flight_range(), C_OWN_HI, FLIGHT_COLOR, -1, false)
+		end
 	end
 end
 

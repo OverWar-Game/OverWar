@@ -103,6 +103,11 @@ function ViewRules.supply_range(level: number?, mask: number?): number
 	return War.supply_range(level or 1, mask) / math.max(num(Rules.K_LIN, 1), 0.01)
 end
 
+--- How far troops fly from an air base (tiles).
+function ViewRules.flight_range(): number
+	return War.FLIGHT_RANGE_FULL / math.max(num(Rules.K_LIN, 1), 0.01)
+end
+
 --- What the Forts upgrade does to a post's circle.
 function ViewRules.forts(mask: number): number
 	return if War.has(mask, War.PERK.forts) then War.FORTS_MULT else 1

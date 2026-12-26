@@ -112,6 +112,8 @@ local function new_owner_info(id: number)
 		perk_part = 0.0,
 		perk_end = 0,
 		perk_next = -1,
+		--- its upgrades are researched on their own (only ours is known)
+		perk_auto = false,
 		--- Military power (War.military), -1 unknown: ours, a spied rival's, or the radar's (`radar_tick`).
 		power = -1,
 		nuke_ready = false,
@@ -1186,6 +1188,7 @@ HANDLERS[Ev.INTEL] = function(self, e)
 	o.perk_part = (e[27] or 0) / 1000
 	o.perk_end = e[28] or 0
 	o.perk_next = e[29] or -1
+	o.perk_auto = e[31] == 1
 	if (e[30] or -1) >= 0 then
 		o.power = e[30]
 	elseif not self:has_radar() then

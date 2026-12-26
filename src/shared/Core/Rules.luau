@@ -923,6 +923,12 @@ local function build(K_LIN: number): any
 	Rules.FIGHTER_PAIR_DMG = 0.65
 	Rules.FIGHTER_AIR_MULT = 1.25
 	Rules.FIGHTER_RADAR_MULT = 1.4
+	--- Ticks between its missiles at a transport plane (one of them sinks a ship, a plane takes three).
+	Rules.FIGHTER_AIRLIFT_TICKS = 22
+	--- What a burst at a rival warship within the guns' reach takes off it (share of a warship shell's
+	--- damage: some 1.5 % of its health), and ticks between them. Nothing more: a fighter is no match for one.
+	Rules.FIGHTER_SHIP_DMG = 0.06
+	Rules.FIGHTER_SHIP_TICKS = 90
 
 	--- tradeShipSaturation(ships): world-wide spawn throttle.
 	function Rules.trade_saturation(ships: number): number
@@ -1020,12 +1026,12 @@ local function build(K_LIN: number): any
 	--- The nuke flight path, a parabola-like arc:
 	--- a cubic Bezier from the silo's tile centre to the target's, its control
 	--- points a quarter and three quarters along, raised by max(dist / 3, 50 full-size tiles) toward the top of
-	--- the map (clamped to it), flown at constant speed along the curve. The Sim's trajectory (what SAMs
-	--- intercept) and the renderer's nuke both come from this arc, so a nuke seen crossing a SAM is one
-	--- the SAM can reach (2026-09-29: a SAM shoots down the nukes that pass over it; the Sim
-	--- flew a straight line under the drawn arc).
+	--- the map (clamped to it), flown at constant speed along the curve. The raise is height, drawn:
+	--- the renderer's nuke follows the arc, the Sim's trajectory (what SAMs intercept) is the ground under
+	--- it, on the straight line from the silo to the target (`gys`; 2026-12-26: a SAM further up the map
+	--- shot at nukes that only looked to be over it).
 	--- nuke_arc builds its arc-length table (NUKE_ARC_SAMPLES segments); nuke_arc_at the point at
-	--- arc-length fraction s in [0, 1] (tile units, map space); nuke_arc_ticks the flight time.
+	--- arc-length fraction s in [0, 1] (tile units, map space), nuke_ground_at the ground under it; nuke_arc_ticks the flight time.
 	Rules.NUKE_ARC_MIN_HEIGHT_FULL = 50.0
 	Rules.NUKE_ARC_SAMPLES = 96
 	function Rules.nuke_arc(W: number, H: number, from_tile: number, to_tile: number): any
@@ -1038,6 +1044,7 @@ local function build(K_LIN: number): any
 		local p2x, p2y = sx + ddx * 3 / 4, math.clamp(sy + ddy * 3 / 4 - hmax, 0, H - 1)
 		local n = Rules.NUKE_ARC_SAMPLES
 		local xs, ys, lens = table.create(n + 1), table.create(n + 1), table.create(n + 1)
+		local gys = table.create(n + 1)
 		local total = 0.0
 		local px, py = sx, sy
 		for i = 0, n do
@@ -1050,13 +1057,19 @@ local function build(K_LIN: number): any
 				total += math.sqrt((x - px) * (x - px) + (y - py) * (y - py))
 			end
 			xs[i + 1], ys[i + 1], lens[i + 1] = x, y, total
+			gys[i + 1] = a * sy + b * (sy + ddy / 4) + c * (sy + ddy * 3 / 4) + d * dy
 			px, py = x, y
 		end
-		return { xs = xs, ys = ys, lens = lens, length = total }
+		return { xs = xs, ys = ys, gys = gys, lens = lens, length = total }
 	end
 
-	function Rules.nuke_arc_at(arc: any, s: number): (number, number)
-		local xs, ys, lens = arc.xs, arc.ys, arc.lens
+	function Rules.nuke_ground_at(arc: any, s: number): (number, number)
+		return Rules.nuke_arc_at(arc, s, arc.gys)
+	end
+
+	--- (`gys`: other heights to read along it, nuke_ground_at)
+	function Rules.nuke_arc_at(arc: any, s: number, gys: { number }?): (number, number)
+		local xs, ys, lens = arc.xs, gys or arc.ys, arc.lens
 		local total = arc.length
 		if total <= 0 then
 			return xs[1], ys[1]

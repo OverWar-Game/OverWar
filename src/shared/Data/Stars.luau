@@ -58,7 +58,8 @@ Stars.LABELS = {
 	placed = "Final place",
 	victory = "Victory",
 	double = "2x Stars",
-	general = "General +50%",
+	vip = "VIP +25%",
+	club = "Weekly Pass +50%",
 }
 
 export type Result = {

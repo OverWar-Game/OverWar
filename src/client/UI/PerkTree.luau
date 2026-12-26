@@ -34,7 +34,7 @@ PerkTree.BRANCHES = {
 PerkTree.TEXTS = {
 	[0] = "Unlocks the Tank Base. A tank is worth 2.5 soldiers.",
 	"Your barracks hold 10% more troops and train them faster.",
-	"Unlocks the Air Base: planes worth 4.5 soldiers. Your fighters fire missiles in pairs.",
+	"Unlocks the Air Base: planes worth 4.5 soldiers, and flights that carry troops. Your fighters fire missiles in pairs.",
 	"You lose 15% fewer troops when your tanks fight.",
 	"Your planes fight 15% harder, and your fighters hit 25% harder.",
 	"Your whole army fights 10% harder.",
@@ -174,6 +174,26 @@ function PerkTree._build(self)
 	local sub = text(win, "Each one costs gold and takes time. More Research Centers, faster research", 14, FONT_R, GREY, 28, 48, 560, 20)
 	sub.TextTruncate = Enum.TextTruncate.AtEnd
 	self._sub = sub
+	-- (researches on its own, the cheapest first; whatever is chosen by hand goes before)
+	local auto = new("TextButton", {
+		Name = "Auto",
+		BorderSizePixel = 0,
+		Text = "",
+		TextSize = 20,
+		FontFace = FONT_T,
+		Position = UDim2.fromOffset(330, 12),
+		Size = UDim2.fromOffset(250, 38),
+		ZIndex = 6,
+	}, win)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, auto)
+	auto.Activated:Connect(function()
+		local o = self.ctx:my()
+		if o ~= nil then
+			self.ctx:send({ type = "auto_perk", accept = not o.perk_auto })
+			self.ctx:sfx("click", -4)
+		end
+	end)
+	self._auto = auto
 	-- (the research centers and how fast they work; the gold)
 	local function chip(icon: string, col: Color3, cx: number, w: number): TextLabel
 		new("ImageLabel", {
@@ -421,15 +441,19 @@ function PerkTree._research(self, o: any)
 		self._r_next.Text = if left == nil
 			then Tr("Stopped: you have no Research Center")
 			elseif o.perk_next >= 0 then Tr("Next") .. ": " .. Tr(War.PERK_NAMES[o.perk_next])
+			elseif o.perk_auto then Tr("Then the cheapest one, or the one you choose")
 			else Tr("Choose the next one and it will wait in line")
 	else
 		self._r_time.Text = ""
 		if o.perk_next >= 0 then
 			self._r_text.Text = Tr("Next") .. ": " .. Tr(War.PERK_NAMES[o.perk_next])
 			self._r_next.Text = Tr("Starts as soon as you have the gold")
+		elseif o.perks == War.PERK_ALL then
+			self._r_text.Text = Tr("Every upgrade is researched")
+			self._r_next.Text = ""
 		else
 			self._r_text.Text = Tr(if o.labs > 0 then "Nothing being researched" else "Build a Research Center to start")
-			self._r_next.Text = Tr(if o.labs > 0 then "Choose an upgrade" else "It is in the build bar, beside the barracks")
+			self._r_next.Text = Tr(if o.labs > 0 and o.perk_auto then "The cheapest one starts as soon as you have the gold" elseif o.labs > 0 then "Choose an upgrade" else "It is in the build bar, beside the barracks")
 		end
 	end
 end
@@ -447,6 +471,10 @@ function PerkTree.refresh(self)
 		self._sent = nil
 	end
 	self._gold.Text = UITheme.fmt_num(o.gold)
+	self._auto.Visible = mask ~= War.PERK_ALL
+	self._auto.Text = Tr(if o.perk_auto then "Auto-research: on" else "Auto-research: off")
+	self._auto.BackgroundColor3 = if o.perk_auto then UITheme.AMBER else Color3.fromRGB(52, 58, 64)
+	self._auto.TextColor3 = if o.perk_auto then INK else WHITE
 	self._labs.Text = if o.labs > 0
 		then string.format("%d · ×%s", o.labs, (string.gsub(string.format("%.2f", War.lab_speed(o.labs, mask)), "%.?0+$", "")))
 		else "0"

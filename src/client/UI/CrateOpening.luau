@@ -517,7 +517,7 @@ function CrateOpening.refresh(self)
 	local paid = s ~= nil and type(s.credits) == "table" and (s.credits[UICtx.data("Crates").credit(crate)] or 0) > 0
 	local sub, on
 	if paid then
-		sub, on = "Already paid", more
+		sub, on = "Yours to open", more
 	elseif crate.stars ~= nil then
 		sub, on = Kit.num(crate.stars) .. " ★", more and (inv.stars or 0) >= crate.stars
 	else

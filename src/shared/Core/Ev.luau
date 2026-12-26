@@ -49,7 +49,7 @@ Ev.BONUS = 34 -- owner, tile, gold  (gold `owner` earned at `tile`, a train's
 Ev.INTEL = 35 -- to, about, level, until_tick, soldiers, tanks, planes, gold, income, room for soldiers, tanks,
 --   planes, perks mask, research centers, nuke ready, mission kind, param, progress, goal, done, blitz until, blitz ready,
 --   sabotage ready, spying level paid for, research under way (-1 none), its progress in thousandths, the tick it
---   ends (0: stopped), the one after it (-1 none), military power  (what `to` knows of `about`: itself (level 9), a teammate or a spied rival; -1 = unknown.
+--   ends (0: stopped), the one after it (-1 none), military power, automatic research on (1; only one's own)  (what `to` knows of `about`: itself (level 9), a teammate or a spied rival; -1 = unknown.
 --   Sent to `to` alone)
 Ev.REGION = 36 -- region (War.build_regions index), holder (owner id, or team in a team game; 0 none)
 Ev.REGION_SHARE = 37 -- to, { region, share in thousandths, ... }  (sent to `to` alone)

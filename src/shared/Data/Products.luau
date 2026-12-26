@@ -5,8 +5,9 @@
 -- never lost if the moment passes. A `grants` of "unlock:<key>" is not a credit: it unlocks that
 -- Arsenal item for good (Data/Arsenal).
 --
--- Creados en la cuenta del juego el 2026-12-25 (arte/productos.json, ids en arte/productos_ids.json), menos starter_pack,
--- que no tiene pantalla. Con id 0 la tienda enseña el precio y "Próximamente" y no se puede comprar.
+-- Creados en la cuenta del juego el 2026-12-25 (arte/productos.json, ids en arte/productos_ids.json); starter_pack y
+-- club_week, el 2026-12-26 sin ponerlos a la venta (se ofrecen cuando lo estén: Data/OnSale). Con id 0 la tienda enseña
+-- el precio y "Próximamente" y no se puede comprar.
 -- `staging`: el mismo producto en la experiencia de pruebas (Data/Staging).
 local PRODUCTS: { [string]: any } = {
 	--- Solo / public: take over the AI nation that eliminated you (2026-09-28).
@@ -21,9 +22,11 @@ local PRODUCTS: { [string]: any } = {
 	unlock_railgun = { id = 3752003321, robux = 599, grants = "unlock:railgun" },
 	unlock_stars2x = { id = 3752003342, robux = 299, grants = "unlock:stars2x" },
 	unlock_reload2x = { id = 3752003371, robux = 199, grants = "unlock:reload2x" },
-	--- The starter pack (Data/Starter): Radioactive Bomb, Scattershot and 2x Stars, once, for a player who never
-	--- paid. Its receipt is refused outside its offer. Sin pantalla propia por ahora.
-	starter_pack = { id = 0, robux = 39, grants = "starter" },
+	--- El pack de iniciación (Data/Starter): una vez, para quien nunca ha pagado. Fuera de su oferta su recibo se
+	--- rechaza.
+	starter_pack = { id = 3752487276, robux = 369, grants = "starter" },
+	--- El pase semanal (Data/Club): cada compra suma 7 días.
+	club_week = { id = 3752487395, robux = 99, grants = "club" },
 	--- Las cajas (Data/Crates): "crate:<id>" guarda una apertura pagada, que se gasta al abrirla.
 	crate_campaign = { id = 3752003399, robux = 19, grants = "crate:campaign" },
 	crate_elite = { id = 3752003442, robux = 49, grants = "crate:elite" },

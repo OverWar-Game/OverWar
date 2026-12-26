@@ -857,11 +857,12 @@ function MapView._on_unit_removed(self: any, uid: number, reason: number)
 		local units = self.layers.units
 		if u ~= nil and units ~= nil and u.path and #u.path > 0 then
 			local x, y = units:seen_uv(uid)
-			if x == nil or u.kind ~= Defs.U_FIGHTER then
+			local plane = u.kind == Defs.U_FIGHTER or u.kind == Defs.U_AIRLIFT
+			if x == nil or not plane then
 				x, y = units.unit_uv(st, u, st.render_tick or st.tick)
 			end
 			local W = st.map.W or Defs.W
-			if u.kind == Defs.U_FIGHTER then
+			if plane then
 				call(self.layers.fx, "crash", x, y)
 			else
 				call(self.layers.fx, "pop", math.floor(y) * W + math.floor(x))

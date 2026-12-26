@@ -524,7 +524,7 @@ function Telemetry.on_intent(self, intent: any)
 	if m.attacked then
 		return
 	end
-	if intent.type == "attack" or intent.type == "boat" then
+	if intent.type == "attack" or intent.type == "boat" or intent.type == "fly" then
 		m.attacked = true
 		self:_send("attack")
 	end

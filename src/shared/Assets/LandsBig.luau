@@ -3,7 +3,7 @@
 -- de los dibujos (UI/ItemArt).
 -- rects: la hoja, su esquina y cada cuantas casillas se repite el dibujo (a lo ancho y a lo alto). HECHO POR arte/territorios.py --hojas; las hojas, en arte/paises/land*.png.
 return {
-	atlases = { "rbxassetid://112985844552625", "rbxassetid://83322295258440", "rbxassetid://90186624802092", "rbxassetid://96271653671479" },
+	atlases = { "rbxassetid://112985844552625", "rbxassetid://83322295258440", "rbxassetid://90186624802092", "rbxassetid://73981172004553", "rbxassetid://105021786770959" },
 	w = 504,
 	h = 336,
 	rects = {
@@ -27,5 +27,12 @@ return {
 		land_storm = { 3, 510, 682, 64, 64 },
 		land_galaxy = { 4, 2, 2, 64, 64 },
 		land_crown = { 4, 510, 2, 48, 48 },
+		land_vip = { 4, 2, 342, 48, 48 },
+		land_club_aurora = { 4, 510, 342, 64, 64 },
+		land_club_fireworks = { 4, 2, 682, 64, 64 },
+		land_club_scales = { 4, 510, 682, 32, 32 },
+		land_club_jade = { 5, 2, 2, 32, 32 },
+		land_club_blossom = { 5, 510, 2, 64, 64 },
+		land_club_neon = { 5, 2, 342, 48, 48 },
 	} :: { [string]: { number } },
 }

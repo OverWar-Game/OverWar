@@ -12,6 +12,7 @@ local GlassPanel = require("./GlassPanel")
 local UICtx = require("./UICtx")
 local Signal = UITheme.core("Signal")
 local Defs = UICtx.core("Defs")
+local War = UICtx.core("War")
 
 local _Rules = nil
 local function Rules()
@@ -46,9 +47,11 @@ function TargetCard.new(c: any)
 	self.betray = Signal.new()
 	self.donate = Signal.new()
 	self.spy = Signal.new()
+	--- the same troops by plane
+	self.fly = Signal.new()
 	self.tile = -1
 	self.owner_id = 0
-	self.kind = "" -- "attack", "boat" or "ally"
+	self.kind = "" -- "attack", "boat", "fly" or "ally"
 	self.confirming = false
 	self.shown_msec = 0
 	self.is_open = false
@@ -111,6 +114,14 @@ function TargetCard.new(c: any)
 		self:_on_go()
 	end)
 	btns:add_child(self._go)
+	-- (with an air base in reach: the same troops by air, and what that costs)
+	self._fly = UITheme.button("", "GlassButton", "plane", 48.0)
+	self._fly:set_font_size(13)
+	self._fly.pressed:Connect(function()
+		self.fly:Fire()
+	end)
+	self._fly:set_visible(false)
+	btns:add_child(self._fly)
 	self._donate = UITheme.button("Donate", "GlassButton", "donate", 48.0)
 	self._donate:set_font_size(13)
 	self._donate.pressed:Connect(function()
@@ -155,7 +166,7 @@ function TargetCard.new(c: any)
 	return self
 end
 
---- Select `t` for order `k` ("attack" / "boat" / "ally"); `act` is UIRules.primary() for that tile.
+--- Select `t` for order `k` ("attack" / "boat" / "fly" / "ally"); `act` is UIRules.primary() for that tile.
 function TargetCard.show_target(self, t: number, k: string, act: any)
 	local ctx = self.ctx
 	local s = ctx.state
@@ -211,7 +222,7 @@ function TargetCard.show_target(self, t: number, k: string, act: any)
 		self._troops:set_text("")
 		self._land:set_text("")
 		self._odds:set_visible(true)
-		self._odds:set_text(string.format("A transport lands %s troops here", troops))
+		self._odds:set_text(string.format(if self.kind == "fly" then "A plane lands %s troops here" else "A transport lands %s troops here", troops))
 		self._odds:set_color(UITheme.TEXT_3)
 		self._odds_warn = false
 		self._ally:set_visible(false)
@@ -269,7 +280,16 @@ function TargetCard.show_target(self, t: number, k: string, act: any)
 	)
 	local verb = if self.kind == "attack" then "Attack" else "Invade"
 	self._go:set_text(string.format("%s · %s", verb, troops))
-	self._go:set_icon(if self.kind == "attack" then "attack" else "boat")
+	self._go:set_icon(if self.kind == "attack" then "attack" elseif self.kind == "fly" then "plane" else "boat")
+	local fl = if self.kind == "boat" then ctx.rules:flight(t) else nil
+	self._fly:set_visible(fl ~= nil and fl.ok)
+	if fl ~= nil then
+		self._fly:set_text(string.format("Plane · %s gold", UITheme.fmt_cost(fl.cost)))
+	end
+	if self.kind == "fly" or self._fly.visible then
+		-- (which way each button goes, and what it costs; the troops are the line above)
+		self._go:set_text(if self.kind == "fly" then string.format("Plane · %s gold", UITheme.fmt_cost(War.FLIGHT_COST)) else "Boat · free")
+	end
 	self:_set_variation(self._go, "PrimaryButton")
 	self._panel:set_accent(if self.kind == "attack" then UITheme.AMBER else UITheme.CYAN)
 	self._warn:set_visible(false)
@@ -373,6 +393,7 @@ function TargetCard.confirm_betray(self)
 	self._sub:set_visible(false)
 	self._donate:set_visible(false)
 	self._spy:set_visible(false)
+	self._fly:set_visible(false)
 	self._btns2:set_visible(true)
 	self._go:set_text("Betray & attack · " .. UITheme.fmt_troops(ctx:troops_for_ratio()))
 	self._go:set_icon("attack")

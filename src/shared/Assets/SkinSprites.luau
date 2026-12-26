@@ -15,5 +15,12 @@ return {
 		land_storm = "rbxassetid://74431419627526",
 		land_galaxy = "rbxassetid://98836698265408",
 		land_crown = "rbxassetid://121772326453510",
+		land_vip = "rbxassetid://83449357136626",
+		land_club_aurora = "rbxassetid://125831746620584",
+		land_club_fireworks = "rbxassetid://113812073828627",
+		land_club_scales = "rbxassetid://91249316910508",
+		land_club_jade = "rbxassetid://78501841261382",
+		land_club_blossom = "rbxassetid://112195404571358",
+		land_club_neon = "rbxassetid://140423201314881",
 	} :: { [string]: string },
 }

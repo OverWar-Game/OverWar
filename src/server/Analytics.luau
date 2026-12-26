@@ -416,7 +416,7 @@ end
 --- "left" (minutes) · "help" (where) · "spectate" ·
 --- "takeover_offer" · "takeover_click" (client) · "credit_bought" / "credit_used" (kind; the server) ·
 --- "starter" ("shown" / "bought": the server; "opened" / "clicked": the client) ·
---- "general" ("opened" (where) / "clicked" / "prompt_done": the client; "subscribed": the server) ·
+--- "club" ("opened" (where) / "clicked": the client; "bought": the server) ·
 --- "store" (abrir la tienda; the client) · "item_bought" (id; the server) · "next_match" ("shown" / "solo" / "public" /
 --- "back", from "first" | "preview": the client, UI/NextMatch).
 function Analytics.report(player: any, kind: any, a: any, b: any, c: any)
@@ -650,14 +650,28 @@ function Analytics.report(player: any, kind: any, a: any, b: any, c: any)
 		if action ~= nil then
 			custom(player, "Starter Pack", 1, nil, action)
 		end
-	elseif kind == "general" then
-		-- RoWorld General (Data/Subscription; 2026-10-27): "opened" (client: its window; b = where from),
-		-- "clicked" (client: SUBSCRIBE pressed), "prompt_done" (client: Roblox's prompt closed after a
-		-- try to buy), "subscribed" (the server: Roblox says so, server/General)
-		local names = { opened = "Opened", clicked = "Clicked", prompt_done = "Prompt Done", subscribed = "Subscribed" }
+	elseif kind == "vip" then
+		-- el pase VIP (Data/Passes): "opened" y "clicked" (el cliente), "bought" (server/Vip)
+		local names = { opened = "Opened", clicked = "Clicked", bought = "Bought" }
 		local action = if type(a) == "string" then names[a] else nil
 		if action ~= nil then
-			custom(player, "General", 1, nil, action)
+			custom(player, "VIP Pass", 1, nil, action)
+		end
+	elseif kind == "daily" then
+		-- (el servidor) la recompensa diaria cobrada; a: el día de la racha
+		local n = tonumber(a)
+		if n ~= nil and n == n then
+			custom(player, "Daily Reward", 1, nil, string.format("Day %d", math.clamp(math.floor(n), 1, 99)))
+		end
+	elseif kind == "daily_open" then
+		-- (el cliente) su ventana; a: "auto" | "button"
+		custom(player, "Daily Reward Opened", 1, nil, if a == "auto" then "Auto" else "Button")
+	elseif kind == "club" then
+		-- el pase semanal (Data/Club): "opened" y "clicked" (el cliente), "bought" (el servidor: el recibo guardado)
+		local names = { opened = "Opened", clicked = "Clicked", bought = "Bought" }
+		local action = if type(a) == "string" then names[a] else nil
+		if action ~= nil then
+			custom(player, "Weekly Pass", 1, nil, action)
 		end
 	elseif kind == "stars_paid" then
 		-- (the server) value: the Stars a match paid

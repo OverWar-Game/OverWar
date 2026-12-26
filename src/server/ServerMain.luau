@@ -52,8 +52,10 @@ local DsGate = require(script.Parent.DsGate) :: any
 local Handoff = require(script.Parent.Handoff) :: any
 local Purchases = require(script.Parent.Purchases) :: any
 local Rewards = require(script.Parent.Rewards) :: any
-local General = require(script.Parent.General) :: any
-local Subscription = require(Shared.Data.Subscription) :: any
+local ClubPass = require(script.Parent.ClubPass) :: any
+local Vip = require(script.Parent.Vip) :: any
+local Passes = require(Shared.Data.Passes) :: any
+local OnSale = require(Shared.Data.OnSale) :: any
 local MarketplaceService = game:GetService("MarketplaceService")
 local PolicyService = game:GetService("PolicyService")
 local DataStoreService = game:GetService("DataStoreService")
@@ -159,6 +161,8 @@ function ServerMain.start()
 	local hop_at: { [Player]: number } = {}
 	--- the INVENTORY payload for a player (set below, with the paid-random-items policy)
 	local inventory_of: (any) -> any
+	--- ¿puede recibir cajas? (espera la respuesta de la política: PolicyService)
+	local crates_for: (Player) -> boolean
 	local hello_at: { [Player]: number } = {}
 	local joining_lobby: { [Player]: boolean } = {}
 	--- Players who came to watch (a hub's Watch teleport, or Studio's local Watch).
@@ -876,8 +880,9 @@ function ServerMain.start()
 			end)
 			send(player, OP.CREDITS, Purchases.credits(player))
 			send(player, OP.INVENTORY, inventory_of(player))
-			if Subscription.id() ~= "" then
-				send(player, OP.GENERAL, General.state(player))
+			send(player, OP.CLUB, ClubPass.state(player))
+			if Passes.VIP.id ~= 0 then
+				send(player, OP.VIP, Vip.state(player))
 			end
 			if party ~= nil then
 				send(player, OP.PARTY_STATE, party:state(player))
@@ -1056,6 +1061,20 @@ function ServerMain.start()
 					pcall(Analytics.report, player, "starter", "shown")
 				end
 			end)
+		elseif op == OP.DAILY then
+			-- la recompensa del día: el servidor decide cuál toca (y si ya la ha cobrado)
+			local c_used = credit_budget[player] or 0
+			if c_used >= ServerMain.MAX_CREDIT_USES_PER_SEC then
+				return
+			end
+			credit_budget[player] = c_used + 1
+			task.spawn(function()
+				local given, why = Purchases.claim_daily(player, crates_for(player))
+				send(player, OP.DAILY, given or false, why)
+				if given ~= nil then
+					pcall(Analytics.report, player, "daily", given.n)
+				end
+			end)
 		elseif op == OP.NEW_PLAYER then
 			-- "Replay as new player" (the game menu): Rofront Staging / Studio, and on production the game's
 			-- admins (2026-10-27: to play a first session as a new player does), who keep what they own there
@@ -1101,7 +1120,13 @@ function ServerMain.start()
 				return
 			end
 			task.spawn(function()
-				local ok, text = pcall(Purchases.owner, player, name, value)
+				local ok, text = pcall(function(): string
+					-- (el VIP, puesto y quitado a mano: solo en su cuenta)
+					if name == "test_vip" then
+						return if Vip.test(player) then "VIP de prueba puesto." else "VIP de prueba quitado."
+					end
+					return Purchases.owner(player, name, value)
+				end)
 				send(player, OP.OWNER_CMD, name, value, false, if ok then text else "No se ha podido guardar. Prueba otra vez.")
 				if not ok then
 					report_once("Purchases.owner", text)
@@ -1508,8 +1533,16 @@ function ServerMain.start()
 	-- Paid random items (the cosmetic crates) are not offered where Roblox's policy restricts them
 	-- (PolicyService.ArePaidRandomItemsRestricted); unknown until checked = restricted.
 	local crates_allowed: { [Player]: boolean } = {}
-	--- the policy was asked (an answer or not): RoWorld General's daily perk waits for it
+	--- the policy was asked (an answer or not): lo que da una caja o estrellas la espera (crates_for)
 	local policy_known: { [Player]: boolean } = {}
+	-- (una caja o estrellas: lo decide la política; se espera su respuesta, y sin ella, sin cajas)
+	crates_for = function(player: Player): boolean
+		local t0 = os.clock()
+		while policy_known[player] == nil and player.Parent == Players and os.clock() - t0 < 15 do
+			task.wait(0.5)
+		end
+		return crates_allowed[player] == true
+	end
 	inventory_of = function(player: Player): any
 		local inv = Purchases.inventory(player)
 		inv.crates_allowed = crates_allowed[player] == true
@@ -1566,10 +1599,12 @@ function ServerMain.start()
 		end,
 		inventory = function(player: Player, _inv: any)
 			send(player, OP.INVENTORY, inventory_of(player))
+			-- (el pase semanal: su registro acaba de llegar, o lo acaba de comprar)
+			task.spawn(ClubPass.sync, player)
 		end,
 		bought = function(player: Player, kind: string, count: number?, spent: number?)
-			if kind == "starter" then
-				pcall(Analytics.report, player, "starter", "bought")
+			if kind == "starter" or kind == "club" then
+				pcall(Analytics.report, player, kind, "bought")
 				return
 			end
 			pcall(Analytics.report, player, "credit_bought", kind, count)
@@ -1615,48 +1650,71 @@ function ServerMain.start()
 		double = function(player: Player): boolean
 			return Purchases.has_unlock(player, "stars2x")
 		end,
-		general = General.active,
+		club = ClubPass.active,
+		vip = Vip.active,
 		send = function(player: Player, payload: any)
 			send(player, OP.STARS, payload)
 			pcall(Analytics.report, player, "stars_paid", payload.total)
 		end,
 		log = print,
 	})
-	-- RoWorld General (Data/Subscription; 2026-10-27): Roblox says who is subscribed; server/General
-	-- gives the perks
-	General.configure({
-		status = function(player: Player): boolean?
-			local info = (MarketplaceService :: any):GetUserSubscriptionStatusAsync(player, Subscription.id())
-			return if type(info) == "table" then info.IsSubscribed == true else nil
-		end,
+	-- El pase semanal (Data/Club): cuándo se acaba está en su registro de compras
+	ClubPass.configure({
+		ends = Purchases.club_ends,
 		perks = function(player: Player, day: number, skin: string?): any
-			-- (a crate or Stars: the policy decides, so wait for its answer; unknown = no crates)
-			local t0 = os.clock()
-			while policy_known[player] == nil and player.Parent == Players and os.clock() - t0 < 15 do
-				task.wait(0.5)
-			end
-			return Purchases.general_perks(player, day, skin, crates_allowed[player] == true)
+			return Purchases.club_perks(player, day, skin, crates_for(player))
 		end,
 		send = function(player: Player, state: any)
-			send(player, OP.GENERAL, state)
-		end,
-		subscribed = function(player: Player)
-			pcall(Analytics.report, player, "general", "subscribed")
+			send(player, OP.CLUB, state)
 		end,
 		now = os.time,
+	})
+	-- El pase VIP (Data/Passes)
+	Vip.configure({
+		status = function(player: Player): (boolean, boolean)
+			local id = Passes.VIP.id
+			local active = MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
+			if not active then
+				return false, false
+			end
+			-- (una prueba gratuita lo activa, pero no es suyo: lo que se queda para siempre, solo si lo es)
+			local info = (MarketplaceService :: any):GetPassOwnershipAsync(player, id)
+			return true, type(info) == "table" and info.Owned == true
+		end,
+		give = Purchases.give_items,
+		send = function(player: Player, state: any)
+			send(player, OP.VIP, state)
+		end,
+		bought = function(player: Player)
+			pcall(Analytics.report, player, "vip", "bought")
+		end,
+		wait = task.wait,
 		log = print,
 	})
-	pcall(function()
-		(Players :: any).UserSubscriptionStatusChanged:Connect(function(player: Player, sid: string)
-			if sid == Subscription.id() then
-				task.spawn(General.changed, player)
-			end
-		end)
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, id: number, bought: boolean)
+		if bought and id == Passes.VIP.id and id ~= 0 then
+			task.spawn(Vip.finished, player)
+		end
 	end)
 	task.spawn(function()
 		while true do
 			task.wait(60)
-			pcall(General.tick)
+			pcall(Vip.tick)
+			pcall(ClubPass.tick)
+		end
+	end)
+	-- El pack de iniciación, el VIP y el pase semanal se ofrecen mientras estén a la venta en Roblox (Data/OnSale)
+	task.spawn(function()
+		while true do
+			local moved = OnSale.ask(function(id: number, pass: boolean): any
+				return MarketplaceService:GetProductInfoAsync(id, if pass then Enum.InfoType.GamePass else Enum.InfoType.Product)
+			end)
+			if moved then
+				for _, p in Players:GetPlayers() do
+					send(p, OP.INVENTORY, inventory_of(p))
+				end
+			end
+			task.wait(OnSale.ASK_S)
 		end
 	end)
 	MarketplaceService.ProcessReceipt = function(info: any): Enum.ProductPurchaseDecision
@@ -1672,7 +1730,7 @@ function ServerMain.start()
 	Players.PlayerAdded:Connect(function(player: Player)
 		task.spawn(Purchases.load, player)
 		task.spawn(check_policy, player)
-		task.spawn(General.joined, player)
+		task.spawn(Vip.joined, player)
 		Analytics.joined(player)
 		tag_launch(player)
 		tag_spectator(player)
@@ -1687,7 +1745,7 @@ function ServerMain.start()
 	for _, p in Players:GetPlayers() do
 		task.spawn(Purchases.load, p)
 		task.spawn(check_policy, p)
-		task.spawn(General.joined, p)
+		task.spawn(Vip.joined, p)
 		Analytics.joined(p)
 		tag_launch(p)
 		tag_spectator(p)
@@ -1708,7 +1766,8 @@ function ServerMain.start()
 		credit_budget[player] = nil
 		crates_allowed[player] = nil
 		policy_known[player] = nil
-		General.release(player)
+		ClubPass.release(player)
+		Vip.release(player)
 		Rewards.release(player)
 		Prey.release(player)
 		if handoff:leaving(player) then

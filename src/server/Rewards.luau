@@ -9,10 +9,10 @@
 -- good player, and nothing at all without the time passing.
 --
 --   Rewards.configure(deps)          { add_stars = fn(player, n) -> (ok, balance), double = fn(player)
---                                      -> boolean, general = fn(player) -> boolean, send = fn(player,
+--                                      -> boolean, club = fn(player) -> boolean, send = fn(player,
 --                                      payload), now = fn() -> s, log? }
--- A RoWorld General (Data/Subscription) gets Subscription.STARS_BONUS of the match's Stars on top
--- (before 2x Stars doubles: the "general" line).
+-- Quien tiene el pase semanal (Data/Club; deps.club) o el VIP (Data/Passes; deps.vip) suma su parte de las estrellas de
+-- la partida, contada antes de Estrellas x2 (las líneas "club" y "vip").
 --   Rewards.solo_started(player, mode)   the client's match_start ("solo0" / "solo1" / "solo2")
 --   Rewards.solo_result(player, report)  OP.SOLO_RESULT (yields)
 --   Rewards.pay(player, result, mode)    a result this server measured itself (yields)
@@ -22,9 +22,12 @@ local IS_ROBLOX = typeof(game) == "Instance"
 local Stars: any = if IS_ROBLOX
 	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Stars)
 	else require("../shared/Data/Stars")
-local Subscription: any = if IS_ROBLOX
-	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Subscription)
-	else require("../shared/Data/Subscription")
+local Club: any = if IS_ROBLOX
+	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Club)
+	else require("../shared/Data/Club")
+local Passes: any = if IS_ROBLOX
+	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Passes)
+	else require("../shared/Data/Passes")
 
 local Rewards = {}
 
@@ -82,10 +85,17 @@ local function with_double(player: any, lines: { { any } }, total: number): ({ {
 		table.insert(lines, { "double", total })
 		total *= 2
 	end
-	if base > 0 and deps.general and deps.general(player) == true then
-		local extra = Subscription.bonus(base, Stars.QUANTUM)
+	if base > 0 and deps.vip and deps.vip(player) == true then
+		local extra = Passes.bonus(base, Stars.QUANTUM)
 		if extra > 0 then
-			table.insert(lines, { "general", extra })
+			table.insert(lines, { "vip", extra })
+			total += extra
+		end
+	end
+	if base > 0 and deps.club and deps.club(player) == true then
+		local extra = Club.bonus(base, Stars.QUANTUM)
+		if extra > 0 then
+			table.insert(lines, { "club", extra })
 			total += extra
 		end
 	end

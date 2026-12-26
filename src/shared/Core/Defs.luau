@@ -89,7 +89,9 @@ Defs.U_TRUCK = 3
 Defs.U_CARGO = 4
 --- a fighter: patrols where it is sent and captures cargo planes (SimFighters)
 Defs.U_FIGHTER = 5
-Defs.UNIT_KIND_COUNT = 6
+--- a transport plane: troops from an air base to any land in its range (SimNaval.launch_flight)
+Defs.U_AIRLIFT = 6
+Defs.UNIT_KIND_COUNT = 7
 
 -- Nuke kinds
 Defs.N_ATOM = 0

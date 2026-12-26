@@ -2,7 +2,9 @@
 -- Fighters: what a warship is to trade ships, a fighter is to cargo planes. It leaves an airport of its
 -- owner's for the spot it was sent to and patrols there; a cargo plane of anybody but an ally's that comes
 -- near, unless it is bound for its owner's or an ally's airport, is run down and captured: it turns to the
--- captor's nearest airport and its gold is theirs. Two rival fighters that see each other go for each other
+-- captor's nearest airport and its gold is theirs. Enemy troops on their way come before any cargo: it goes for
+-- the transport planes and ships it sees and sinks them with its missiles (`_raid`), and a rival warship that
+-- happens to be within its guns' reach gets a burst now and then that hardly scratches it. Two rival fighters that see each other go for each other
 -- (`_dogfight`): they turn onto each other's tail, fire bursts at what is ahead and missiles. A damaged one
 -- goes back to an airport and is repaired there. Only another fighter can bring one down.
 --
@@ -19,6 +21,9 @@ local SimStructures = require("./SimStructures")
 local Unit = SimStructures.Unit
 local U_CARGO = Defs.U_CARGO
 local U_FIGHTER = Defs.U_FIGHTER
+local U_AIRLIFT = Defs.U_AIRLIFT
+local U_TRANSPORT = Defs.U_TRANSPORT
+local U_WARSHIP = Defs.U_WARSHIP
 
 local SCAN_TICKS = 3
 
@@ -97,12 +102,12 @@ function SimFighters.install(C)
 		u.manual_tick = self.tick
 		u.state = 0
 		u.retreat_port = 0
-		-- (sent onto a rival fighter: after it, wherever it goes)
+		-- (sent onto a rival fighter or its troops on their way: after it, wherever it goes)
 		u.chase_uid = 0
 		local near = Rules.FIGHTER_ORDER_FULL / self.R.K_LIN
 		local bd = near * near
-		for _, v in self.fighter_list do
-			if self:_air_foe(u, v) then
+		for _, v in self.unit_list do
+			if self:_air_foe(u, v) or self:_air_raid(u, v) then
 				local d = self.range_d2(t, self:unit_tile(v))
 				if d <= bd then
 					u.chase_uid, bd = v.uid, d
@@ -140,7 +145,8 @@ function SimFighters.install(C)
 			table.clear(self._air_pos)
 			local n = 0
 			for _, v in self.unit_list do
-				if not v.dead and (v.kind == U_CARGO or v.kind == U_FIGHTER) then
+				local k = v.kind
+				if not v.dead and (k == U_CARGO or k == U_FIGHTER or k == U_AIRLIFT or k == U_TRANSPORT) then
 					n += 1
 					self._air[n] = v
 					self._air_pos[n] = self:unit_tile(v)
@@ -164,8 +170,17 @@ function SimFighters.install(C)
 		return v ~= nil and not v.dead and v.kind == U_FIGHTER and v.owner ~= u.owner and not self:allied(v.owner, u.owner)
 	end
 
-	--- The rival fighter `u` was ordered after or is already fighting, else the one in sight nearest it, else
-	--- the cargo plane nearest it (inside its patrol).
+	--- Whether `v` carries troops of a rival of `u`'s, by sea or by air.
+	function C:_air_raid(u, v): boolean
+		return v ~= nil
+			and not v.dead
+			and (v.kind == U_TRANSPORT or v.kind == U_AIRLIFT)
+			and v.owner ~= u.owner
+			and not self:allied(v.owner, u.owner)
+	end
+
+	--- What `u` was ordered after or the rival fighter it is already fighting, else the rival fighter in sight
+	--- nearest it, else (inside its patrol) the transport plane, the transport ship or the cargo plane nearest it.
 	function C:_air_target(u, pos: number): any
 		local K = self.R.K_LIN
 		local radar = if War.has(self.o_perks[u.owner], War.PERK.radar) then Rules.FIGHTER_RADAR_MULT else 1.0
@@ -175,7 +190,7 @@ function SimFighters.install(C)
 		local range_d2 = self.range_d2
 		if u.chase_uid ~= 0 then
 			local v = self.units[u.chase_uid]
-			if self:_air_foe(u, v) then
+			if self:_air_foe(u, v) or self:_air_raid(u, v) then
 				return v
 			end
 			u.chase_uid = 0
@@ -189,6 +204,7 @@ function SimFighters.install(C)
 		end
 		local foe, fd = nil, duel * duel
 		local prey, pd = nil, sight * sight
+		local raid, rd, by_air = nil, sight * sight, false
 		local hunts = self.tick >= u.port_check_tick and self:_nearest_airport(u.owner, pos) ~= nil
 		local list, at = self:_air_list()
 		for i, v in list do
@@ -202,6 +218,14 @@ function SimFighters.install(C)
 						foe, fd = v, d
 					end
 				end
+			elseif v.kind ~= U_CARGO then
+				local air = v.kind == U_AIRLIFT
+				if (air or not by_air) and self:_air_raid(u, v) then
+					local d = range_d2(pos, at[i])
+					if d <= (if air and not by_air then sight * sight else rd) and range_d2(u.patrol, at[i]) <= zone * zone then
+						raid, rd, by_air = v, d, air
+					end
+				end
 			elseif hunts and self:_air_prey(u, v) then
 				local d = range_d2(pos, at[i])
 				if d <= pd and range_d2(u.patrol, at[i]) <= zone * zone then
@@ -209,7 +233,7 @@ function SimFighters.install(C)
 				end
 			end
 		end
-		return foe or prey
+		return foe or raid or prey
 	end
 
 	function C:fighters_tick()
@@ -285,10 +309,12 @@ function SimFighters.install(C)
 		-- who is there to fight or take
 		if (tick + u.uid) % SCAN_TICKS == 0 then
 			local t = self:_air_target(u, pos)
-			-- (a chase is seen through: the nearest plane changes all the time where many fly)
+			-- (a chase is seen through: the nearest one changes all the time where many are about)
 			local prey = if u.hunt_uid ~= 0 then self.units[u.hunt_uid] else nil
-			if t ~= nil and t.kind == U_CARGO and prey ~= nil and self:_air_prey(u, prey) then
-				t = prey
+			if t ~= nil and prey ~= nil and t.kind == prey.kind then
+				if if t.kind == U_CARGO then self:_air_prey(u, prey) else self:_air_raid(u, prey) then
+					t = prey
+				end
 			end
 			u.target_uid = if t ~= nil then t.uid else 0
 		end
@@ -303,6 +329,13 @@ function SimFighters.install(C)
 			return
 		end
 		if u.state ~= 0 then
+			return
+		end
+		if tick >= u.graze_tick and (tick + u.uid) % SCAN_TICKS == 0 then
+			self:_graze(u, pos)
+		end
+		if tgt ~= nil and (tgt.kind == U_TRANSPORT or tgt.kind == U_AIRLIFT) then
+			self:_raid(u, tgt, pos)
 			return
 		end
 		if tgt ~= nil and tgt.kind == U_CARGO then
@@ -330,6 +363,52 @@ function SimFighters.install(C)
 		end
 		if tick >= u.end_tick then
 			self:_fly(u, self:_air_point(u.patrol, Rules.FIGHTER_PATROL_FULL * 0.45), Rules.FIGHTER_SPEED_FULL)
+		end
+	end
+
+	--- Fighter `u` after the troops aboard `v`: to it, and a missile when it is within reach (it sinks a ship;
+	--- a transport plane takes War.FLIGHT_HP of them).
+	function C:_raid(u, v, pos: number)
+		local tick = self.tick
+		local tp = self:unit_tile(v)
+		local d = math.sqrt(self.range_d2(pos, tp)) * self.R.K_LIN
+		if d <= Rules.FIGHTER_MISSILE_FULL and tick >= u.missile_tick then
+			u.missile_tick = tick
+				+ (if v.kind == U_AIRLIFT then Rules.FIGHTER_AIRLIFT_TICKS else Rules.FIGHTER_MISSILE_TICKS + self.rng:randi_range(0, 10))
+			local pair = v.kind == U_AIRLIFT and War.has(self.o_perks[u.owner], War.PERK.planes)
+			for _ = 1, if pair then 2 else 1 do
+				self:_fire(3, u.uid, u.owner, pos, v, u.vet, Rules.FIGHTER_MISSILE_SPEED, Rules.FIGHTER_MISSILE_DMG)
+			end
+		end
+		if u.hunt_uid ~= v.uid or tick - u.hunt_path_tick >= 5 then
+			u.hunt_uid = v.uid
+			u.hunt_path_tick = tick
+			-- (over a ship, which is slow, it flies on and comes round again)
+			local to = if v.kind == U_TRANSPORT and d < 20
+				then self:_air_point(tp, 45)
+				else self:_air_ahead(v, d / Rules.FIGHTER_HUNT_SPEED_FULL)
+			if v.kind == U_TRANSPORT and d < 20 then
+				u.hunt_path_tick = tick + 10
+			end
+			self:_fly(u, to, Rules.FIGHTER_HUNT_SPEED_FULL)
+		end
+	end
+
+	--- A burst at the rival warship nearest `u` within its guns' reach, now and then.
+	function C:_graze(u, pos: number)
+		local reach = Rules.FIGHTER_GUN_FULL / self.R.K_LIN
+		local best, bd = nil, reach * reach
+		for _, v in self.warship_list do
+			if not v.dead and v.owner ~= u.owner and not self:allied(v.owner, u.owner) then
+				local d = self.range_d2(pos, self:unit_tile(v))
+				if d <= bd then
+					best, bd = v, d
+				end
+			end
+		end
+		if best ~= nil then
+			u.graze_tick = self.tick + Rules.FIGHTER_SHIP_TICKS + self.rng:randi_range(0, 30)
+			self:_fire(2, u.uid, u.owner, pos, best, u.vet, Rules.FIGHTER_GUN_SPEED, Rules.FIGHTER_SHIP_DMG)
 		end
 	end
 
@@ -383,8 +462,8 @@ function SimFighters.install(C)
 
 	--- Where straight-flying unit `u` will be `ticks` from now.
 	function C:_air_ahead(u, ticks: number): number
-		if #u.path < 2 then
-			return self:unit_tile(u)
+		if #u.path ~= 2 or u.kind == U_TRANSPORT then
+			return self:unit_tile(u) -- (a ship: its route bends, and it is slow)
 		end
 		local W = self.W
 		local a, b = u.path[1], u.path[2]

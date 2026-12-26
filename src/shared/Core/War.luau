@@ -181,6 +181,8 @@ War.PERK_NAMES = {
 	"Spy network", "Science", "Military radar", "Counter-espionage", "Satellites", "Sabotage",
 }
 War.PERK_COUNT = 30
+--- The mask with every upgrade researched.
+War.PERK_ALL = 2 ^ 30 - 1
 War.BRANCHES = 5
 War.BRANCH_SIZE = 6
 --- By place in the branch: gold, and ticks with one research center.
@@ -321,6 +323,24 @@ War.AMPHIBIOUS_BOATS = 3
 
 function War.extra_boats(mask: number): number
 	return if War.has(mask, 10) then War.AMPHIBIOUS_BOATS else 0
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Air transport: troops flown from an air base to land in its reach (SimNaval.launch_flight). Dearer than a
+-- boat and what anti-air posts and fighters shoot at; it needs no coast and lands where it is sent.
+-- ---------------------------------------------------------------------------------------------
+War.FLIGHT_RANGE_FULL = 450.0
+--- Full-size tiles per tick (a transport ship: about one).
+War.FLIGHT_SPEED_FULL = 3.0
+--- Hits it takes; each costs it a third of the troops aboard, the last one the plane.
+War.FLIGHT_HP = 3
+War.FLIGHT_COST = 75000
+--- How far an anti-air post reaches one that flies by (full-size tiles).
+War.POST_AIR_REACH_FULL = 70.0
+
+--- Transport planes an owner may have in the air: one per level of its air bases.
+function War.max_flights(levels: number): number
+	return math.min(math.max(levels, 0), 5)
 end
 
 -- ---------------------------------------------------------------------------------------------

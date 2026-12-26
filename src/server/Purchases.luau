@@ -27,7 +27,10 @@
 --   Purchases.has_unlock(player, key) / Purchases.unlock_mask(player)   what the player has unlocked
 --   Purchases.starter_state(player) -> false | { state = "ready" } | { state = "active", left = s }
 --   Purchases.starter_seen(player)   the starter pack is on their screen: its clock starts (once; yields)
---   Purchases.general_perks(player, day, skin, crates) -> given?   a RoWorld General's day (yields)
+--   Purchases.club_ends(player) -> segundos unix?   cuándo se le acaba el pase semanal (0: no lo tiene)
+--   Purchases.club_perks(player, day, skin, crates) -> given?   un día del pase semanal (yields)
+--   Purchases.claim_daily(player, crates) -> (given?, err?)   la recompensa diaria (Data/Daily; yields)
+--   Purchases.give_items(player, ids) -> ok   cosas de la tienda para siempre (el pase VIP; yields)
 -- The Arsenal (Data/Arsenal): a product whose `grants` is "unlock:<key>" is not a credit — its receipt
 -- unlocks that item for good (and pays the item's bonus Stars once). The same unlock bought twice (the
 -- shop never offers it) pays Stars instead, DUPLICATE_STARS_PER_ROBUX for each Robux of its price.
@@ -36,9 +39,12 @@
 -- is made the first time the offer is on their screen (starter_seen) and never again: a real deadline.
 -- Its receipt is refused (not granted, never stored) unless that offer is running or ended under
 -- Starter.GRACE_S ago and wasn't used: a prompt for it opened any other way buys nothing.
+-- El pase semanal (Data/Club): kind "club". Su recibo suma Club.DAYS días a `club_until` (los que quedaran se conservan)
+-- en la misma escritura que lo apunta: ni se pierde ni se cuenta dos veces.
 -- The record: { credits = { kind = n }, receipts = { id }, owned = { [item] = true },
 --   equipped = { skin = id?, flag = id? }, crates_bought = n, stars = n, stars_earned = n,
---   unlocks = { [key] = true }, paid = bool, starter = { started, ends, used? }? }.
+--   unlocks = { [key] = true }, paid = bool, starter = { started, ends, used? }?, daily = { day, n }?,
+--   club_until = segundos unix?, club_day = día UTC? }.
 -- Lo que se lleva puesto (Data/Catalog): "item:<id>" lo da y lo pone; si ya era suyo, estrellas por lo pagado.
 local IS_ROBLOX = typeof(game) == "Instance"
 local Products: any = if IS_ROBLOX
@@ -56,9 +62,15 @@ local Catalog: any = if IS_ROBLOX
 local Crates: any = if IS_ROBLOX
 	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Crates)
 	else require("../shared/Data/Crates")
-local Subscription: any = if IS_ROBLOX
-	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Subscription)
-	else require("../shared/Data/Subscription")
+local Daily: any = if IS_ROBLOX
+	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Daily)
+	else require("../shared/Data/Daily")
+local Club: any = if IS_ROBLOX
+	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.Club)
+	else require("../shared/Data/Club")
+local OnSale: any = if IS_ROBLOX
+	then require((game :: any):GetService("ReplicatedStorage"):WaitForChild("Airfront").Data.OnSale)
+	else require("../shared/Data/OnSale")
 
 local Purchases = {}
 
@@ -88,8 +100,11 @@ type Record = {
 	paid: boolean,
 	--- the starter pack's offer, once it has been on their screen
 	starter: { started: number, ends: number, used: boolean? }?,
-	--- RoWorld General: the UTC day whose perks were given (Purchases.general_perks)
-	general_day: number?,
+	--- el pase semanal (Data/Club): cuándo se le acaba (segundos unix) y el último día UTC que cobró sus ventajas
+	club_until: number?,
+	club_day: number?,
+	--- la recompensa diaria (Data/Daily): el último día UTC cobrado y cuántos seguidos lleva
+	daily: { day: number, n: number }?,
 	--- the ids of the last PAYOUTS_KEPT Stars payouts stored (a payout tried again is stored once)
 	payouts: { string },
 }
@@ -319,8 +334,15 @@ local function clean(v: any, user_id: number?): Record
 	rec.stars = count(v.stars)
 	rec.stars_earned = count(v.stars_earned)
 	rec.tutorial_paid = if v.tutorial_paid == true then true else nil
-	local gday = tonumber(v.general_day)
-	rec.general_day = if gday ~= nil and gday == gday then math.floor(gday) else nil
+	local ends, cday = tonumber(v.club_until), tonumber(v.club_day)
+	rec.club_until = if ends ~= nil and ends > 0 and ends < 1e11 then math.floor(ends) else nil
+	rec.club_day = if cday ~= nil and cday == cday then math.floor(cday) else nil
+	if type(v.daily) == "table" then
+		local d, n = tonumber(v.daily.day), tonumber(v.daily.n)
+		if d ~= nil and n ~= nil and d == d and n == n then
+			rec.daily = { day = math.floor(d), n = math.clamp(math.floor(n), 1, 100000) }
+		end
+	end
 	if type(v.unlocks) == "table" then
 		for k, on in v.unlocks do
 			if on == true and Arsenal.item(k) ~= nil then
@@ -433,6 +455,8 @@ local function remember(player: any, rec: Record)
 		unlocks = rec.unlocks,
 		paid = rec.paid,
 		starter = rec.starter,
+		daily = rec.daily,
+		club_until = rec.club_until,
 	}
 end
 
@@ -453,26 +477,27 @@ local function now_s(): number
 	return if type(deps.now) == "function" then deps.now() else os.time()
 end
 
---- The starter pack's product exists.
+--- The starter pack can be bought right now (Data/OnSale).
 local function starter_on_sale(): boolean
-	local p = Products[Starter.PRODUCT]
-	return p ~= nil and p.id ~= 0
+	return OnSale.get("starter")
 end
 
---- `r` (a record, or a player's inv entry) has every item the pack unlocks.
-local function starter_all_owned(r: any): boolean
+--- A quien tiene el registro `r` (o su entrada de inv) el pack le sale más barato que comprar suelto lo que aún no
+--- tiene. A quien no, no se le ofrece.
+local function starter_saves(r: any): boolean
+	local loose = 0
 	for _, k in Starter.ITEMS do
 		if not r.unlocks[k] then
-			return false
+			loose += Products[Arsenal.item(k).product].robux
 		end
 	end
-	return true
+	return loose > Products[Starter.PRODUCT].robux
 end
 
 --- `r` may be offered the pack for the first time: never paid Robux, has played (a match or the
---- tutorial paid Stars), and doesn't have all of it already.
+--- tutorial paid Stars), and saves with it.
 local function starter_eligible(r: any): boolean
-	return not r.paid and (r.stars_earned or 0) > 0 and not starter_all_owned(r)
+	return not r.paid and (r.stars_earned or 0) > 0 and starter_saves(r)
 end
 
 --- The pack's receipt may be granted on record `rec` at time `t`.
@@ -527,7 +552,110 @@ function Purchases.inventory(player: any): any
 		stars = (if i ~= nil then i.stars else 0) + owed_stars(player.UserId),
 		unlocks = unlocks,
 		starter = Purchases.starter_state(player),
+		daily = Purchases.daily_state(player),
 	}
+end
+
+--- La recompensa diaria de este jugador: { ready, n = el día seguido que toca (o el cobrado hoy), left = segundos hasta
+--- el siguiente día }; false mientras no se sabe su registro.
+function Purchases.daily_state(player: any): any
+	local i = inv[player]
+	if i == nil then
+		return false
+	end
+	local t = now_s()
+	local ready, n = Daily.state(i.daily, Daily.day(t))
+	return { ready = ready, n = n, left = Daily.left(t) }
+end
+
+--- Cobra la recompensa de hoy, una vez al día: la misma escritura apunta el día y da lo que toca. `crates`: puede
+--- recibir cajas. Yields. { n, stars, crate } o (nil, "claimed" | "store unavailable: ...").
+function Purchases.claim_daily(player: any, crates: boolean): (any, string?)
+	local today = Daily.day(now_s())
+	local known = settled_record(player)
+	if known ~= nil and not Daily.state(known.daily, today) then
+		Purchases.stats.skipped += 1
+		return nil, "claimed"
+	end
+	local stored: Record? = nil
+	local given: any = nil
+	local ok, err = pcall(function()
+		update(player.UserId, function(old: any): any
+			local rec = clean(old, player.UserId)
+			stored = rec
+			given = nil
+			local ready, n = Daily.state(rec.daily, today)
+			if not ready then
+				return nil
+			end
+			local stars, crate = Daily.reward(n, crates)
+			rec.daily = { day = today, n = n }
+			-- (sin tocar stars_earned: eso dice si ha jugado, starter_eligible)
+			rec.stars = math.min(rec.stars + stars, Purchases.MAX_STARS)
+			if crate then
+				local kind = Crates.credit(Crates.item(Daily.CRATE))
+				rec.credits[kind] = math.min((rec.credits[kind] or 0) + 1, Purchases.MAX_CREDITS)
+			end
+			given = { n = n, stars = stars, crate = crate }
+			return rec
+		end)
+	end)
+	if not ok or stored == nil then
+		log("could not give " .. tostring(player.UserId) .. " their daily reward: " .. tostring(err))
+		return nil, "store unavailable: " .. tostring(err)
+	end
+	remember(player, stored :: Record)
+	notify(player)
+	if given == nil then
+		return nil, "claimed"
+	end
+	log(string.format("%d daily reward %d: %d Stars%s", player.UserId, given.n, given.stars, if given.crate then " + crate" else ""))
+	return given, nil
+end
+
+--- Da cosas de la tienda para siempre y pone cada una si no llevaba nada de su clase (el pase VIP: server/Vip). Sin
+--- escribir si ya las tiene. Yields. True cuando son suyas y está guardado.
+function Purchases.give_items(player: any, ids: { string }): boolean
+	local known = records[player]
+	local function has_all(rec: any): boolean
+		for _, id in ids do
+			if Catalog.item(id) ~= nil and not rec.owned[id] then
+				return false
+			end
+		end
+		return true
+	end
+	if known ~= nil and has_all(known) then
+		Purchases.stats.skipped += 1
+		return true
+	end
+	local stored: Record? = nil
+	local ok, err = pcall(function()
+		update(player.UserId, function(old: any): any
+			local rec = clean(old, player.UserId)
+			stored = rec
+			if has_all(rec) then
+				return nil
+			end
+			for _, id in ids do
+				local it = Catalog.item(id)
+				if it ~= nil and not rec.owned[id] then
+					rec.owned[id] = true
+					if rec.equipped[it.kind] == nil then
+						rec.equipped[it.kind] = id
+					end
+				end
+			end
+			return rec
+		end)
+	end)
+	if not ok or stored == nil then
+		log("could not give items to " .. tostring(player.UserId) .. ": " .. tostring(err))
+		return false
+	end
+	remember(player, stored :: Record)
+	notify(player)
+	return true
 end
 
 --- The starter pack for this player: false (none: not eligible, bought, ended, or not on sale here),
@@ -535,7 +663,7 @@ end
 --- { state = "active", left = seconds } (its clock is running).
 function Purchases.starter_state(player: any): any
 	local i = inv[player]
-	if i == nil or not starter_on_sale() or starter_all_owned(i) then
+	if i == nil or not starter_on_sale() or not starter_saves(i) then
 		return false
 	end
 	local s = i.starter
@@ -583,6 +711,12 @@ function Purchases.starter_seen(player: any): boolean
 	remember(player, stored :: Record)
 	notify(player)
 	return started
+end
+
+--- Cuándo se le acaba el pase semanal (segundos unix; 0: no lo tiene), o nil mientras no se sabe su registro.
+function Purchases.club_ends(player: any): number?
+	local i = inv[player]
+	return if i ~= nil then i.club_until or 0 else nil
 end
 
 --- True when the player has Arsenal item `key` (as last read or written).
@@ -677,6 +811,8 @@ function Purchases.grant(user_id: number, kind: string, receipt: string, n: numb
 				local s = rec.starter :: any
 				s.used = true
 				s.bought = t
+			elseif kind == "club" then
+				rec.club_until = Club.extend(rec.club_until, now_s(), count)
 			elseif it ~= nil then
 				local p = Products[it.product]
 				unlock_on(rec, it, if p ~= nil then p.robux else 0)
@@ -1246,17 +1382,16 @@ function Purchases.tutorial_bonus(player: any, amount: number): boolean
 	return stored ~= nil and table.find(stored.payouts, id) ~= nil
 end
 
---- RoWorld General (Data/Subscription; 2026-10-27; server/General calls it while Roblox says the
---- player is subscribed): UTC day `day`'s crate credit, or, where crates aren't allowed (`crates`
---- false), Subscription.DAILY_STARS Stars, once a day; and the month's General skin `skin`, kept for
---- good (put on when no skin is worn). Returns what it gave now ({ crate?, stars?, skin? }; {} when
---- the day's were given already), or nil when the store failed (tried again later).
-function Purchases.general_perks(player: any, day: number, skin: string?, crates: boolean): any
+--- El pase semanal (Data/Club; server/ClubPass la llama mientras le quede): la caja del día UTC `day` o, donde no puede
+--- haber cajas (`crates` false), Club.DAILY_STARS estrellas, una vez al día; y el territorio del mes `skin`, suyo para
+--- siempre (se pone si no llevaba ninguno). Devuelve lo que ha dado ({ crate?, stars?, skin? }; {} si ya estaba dado) o
+--- nil si no se ha podido guardar (se prueba más tarde).
+function Purchases.club_perks(player: any, day: number, skin: string?, crates: boolean): any
 	local it = if skin ~= nil then Catalog.item(skin) else nil
 	-- (this day's given already, and the month's skin owned: nothing to write; every server they join
 	-- asks once)
 	local known = records[player]
-	if known ~= nil and known.general_day == day and (it == nil or not it.general or known.owned[it.id]) then
+	if known ~= nil and known.club_day == day and (it == nil or not it.club or known.owned[it.id]) then
 		Purchases.stats.skipped += 1
 		return {}
 	end
@@ -1267,20 +1402,23 @@ function Purchases.general_perks(player: any, day: number, skin: string?, crates
 			local rec = clean(old, player.UserId)
 			stored = rec
 			given = {}
+			if (rec.club_until or 0) <= now_s() then
+				return nil -- (se ha acabado: lo que manda es lo guardado)
+			end
 			local changed = false
-			if rec.general_day ~= day then
-				rec.general_day = day
+			if rec.club_day ~= day then
+				rec.club_day = day
 				if crates then
-					rec.credits.crate = math.min((rec.credits.crate or 0) + 1, Purchases.MAX_CREDITS)
+					local kind = Crates.credit(Crates.item(Club.CRATE))
+					rec.credits[kind] = math.min((rec.credits[kind] or 0) + 1, Purchases.MAX_CREDITS)
 					given.crate = true
 				else
-					rec.stars = math.min(rec.stars + Subscription.DAILY_STARS, Purchases.MAX_STARS)
-					rec.stars_earned = math.min(rec.stars_earned + Subscription.DAILY_STARS, Purchases.MAX_STARS)
-					given.stars = Subscription.DAILY_STARS
+					rec.stars = math.min(rec.stars + Club.DAILY_STARS, Purchases.MAX_STARS)
+					given.stars = Club.DAILY_STARS
 				end
 				changed = true
 			end
-			if it ~= nil and it.general and not rec.owned[it.id] then
+			if it ~= nil and it.club and not rec.owned[it.id] then
 				rec.owned[it.id] = true
 				if rec.equipped[it.kind] == nil then
 					rec.equipped[it.kind] = it.id
@@ -1292,7 +1430,7 @@ function Purchases.general_perks(player: any, day: number, skin: string?, crates
 		end)
 	end)
 	if not ok or stored == nil then
-		log("could not give " .. tostring(player.UserId) .. " their General's day: " .. tostring(err))
+		log("could not give " .. tostring(player.UserId) .. " their weekly pass day: " .. tostring(err))
 		return nil
 	end
 	remember(player, stored :: Record)
@@ -1338,7 +1476,28 @@ function Purchases.owner(player: any, what: string, n: number?): string
 			table.clear(rec.unlocks)
 			table.clear(rec.credits)
 			rec.stars = 0
+			rec.daily = nil
+			rec.club_until, rec.club_day = nil, nil
 			text = "Listo: ves la tienda como un jugador nuevo. Para volver, Desbloquear todo."
+		elseif what == "daily_next" then
+			-- (como si el último cobro hubiera sido ayer: ya se puede cobrar el siguiente)
+			if rec.daily ~= nil then
+				rec.daily.day = Daily.day(now_s()) - 1
+			end
+			text = "Ya puedes recoger la recompensa del día siguiente."
+		elseif what == "daily_reset" then
+			rec.daily = nil
+			text = "Recompensa diaria: vuelves al día 1."
+		elseif what == "club_add" then
+			-- (lo mismo que comprarlo)
+			rec.club_until = Club.extend(rec.club_until, now_s(), 1)
+			text = string.format("Pase semanal: te quedan %d días.", math.ceil(((rec.club_until :: number) - now_s()) / Club.DAY_S))
+		elseif what == "club_hour" then
+			rec.club_until = now_s() + 2 * 3600
+			text = "Pase semanal: te quedan 2 horas."
+		elseif what == "club_off" then
+			rec.club_until = nil
+			text = "Pase semanal quitado."
 		else
 			return nil
 		end
@@ -1353,7 +1512,7 @@ end
 
 --- Rofront Staging's "Replay as new player": the tutorial's Stars can be earned again, the first
 --- crate's price is on offer again, and so is the starter pack (as one who never paid, its clock not
---- started, and without the pack's three items, which a new player doesn't have: the only things
+--- started, and without the pack's items, which a new player doesn't have: the only things
 --- taken; Stars, cosmetics and other unlocks stay). `keep_owned` (a game admin on production,
 --- 2026-10-27): nothing is taken, and one who paid is still one who paid.
 function Purchases.reset_new_player(player: any, keep_owned: boolean?): boolean

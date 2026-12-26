@@ -42,7 +42,11 @@ end
 
 --- Cómo se gana jugando, en una línea.
 local function earn(it: any): string
-	if it.wins ~= nil then
+	if it.vip then
+		return "VIP PASS"
+	elseif it.club then
+		return "WEEKLY PASS"
+	elseif it.wins ~= nil then
 		return if it.wins == 1 then "Win 1 online match" else string.format("Win %d online matches", it.wins)
 	elseif it.played ~= nil then
 		return string.format("Play %d online matches", it.played)
@@ -173,6 +177,7 @@ function Store.new(c: any)
 	local self = setmetatable({}, Store.__mt)
 	Kit.screen(self, c, "SHOP")
 	self.open_crates = Signal.new()
+	self.open_offer = Signal.new() -- ("vip" | "club")
 	self.open_arsenal = Signal.new()
 	self._tab = 1
 	self._picked = {} -- clase → la cosa elegida
@@ -465,7 +470,14 @@ function Store._items(self): { any }
 	local kind = Store.KINDS[self._tab]
 	local list = UICtx.data("Catalog").list(kind)
 	if kind ~= "flag" then
-		return list
+		-- (lo de los pases, solo si es suyo o se puede conseguir ahora)
+		local owned, out = Kit.inv(self).owned, {}
+		for _, it in list do
+			if UICtx.data("Catalog").shown(it, owned) then
+				table.insert(out, it)
+			end
+		end
+		return out
 	end
 	if self._flags == nil then
 		self._flags, self._flag_key = {}, {}
@@ -622,6 +634,8 @@ function Store._refresh_preview(self)
 		local pr = UICtx.data("Products")[it.product]
 		local on = pr ~= nil and pr.id ~= 0
 		b.set(Kit.num(Prices.robux(it.product)), { icon = "robux", kind = if on then "gold" else "dark", on = on, sub = if on then nil else "Coming soon" })
+	elseif it.vip or it.club then
+		b.set(earn(it), { kind = "gold" })
 	else
 		b.set(earn(it), { kind = "dark", on = false, sub = "Earned by playing" })
 	end
@@ -650,6 +664,9 @@ function Store._act(self)
 		end
 	elseif st == "robux" then
 		self:_buy_robux()
+		return
+	elseif it.vip or it.club then
+		self.open_offer:Fire(if it.vip then "vip" else "club")
 		return
 	end
 	self:_refresh()

@@ -1,42 +1,19 @@
 --!strict
--- The starter pack (2026-10-15): Radioactive Bomb + Scattershot + 2x Stars for 39 Robux, a limited-time
--- offer (DURATION_S), once per account,
--- for a player who has never bought anything with Robux. Like Tribes' first Golden Drop offer
--- (~/roblox/tribes docs/economy.md), the deadline is real: the clock starts the first time the offer is
--- on the player's screen and runs DURATION_S; then it is gone for good, never restarted.
--- docs/arsenal.md "The starter pack"; the server's side is server/Purchases (starter_*).
+-- El pack de iniciación (2026-12-26): Refuerzos, las Estrellas x2 y la Bomba radiactiva por 369 Robux (sueltos,
+-- 477). Una sola vez por cuenta, para quien nunca ha pagado Robux y ya ha jugado algo, y solo si le sale más barato que
+-- comprar suelto lo que aún no tiene (Purchases: starter_saves).
+-- El plazo es de verdad: el reloj empieza la primera vez que la oferta está en su pantalla, corre DURATION_S y no
+-- vuelve a empezar nunca. Se abre sola una única vez; después, solo con su botón del lobby.
+-- La parte del servidor está en server/Purchases (starter_*).
 local Starter = {}
 
---- Its developer product (Data/Products).
+--- Su producto (Data/Products): con id 0 no se ofrece.
 Starter.PRODUCT = "starter_pack"
---- What it unlocks (Data/Arsenal keys). One the player already has pays its Stars instead
---- (Purchases.DUPLICATE_STARS_PER_ROBUX for each Robux of that item's own price).
-Starter.ITEMS = { "mega", "scatter", "stars2x" }
---- How long the offer runs once seen.
+--- Lo que desbloquea (claves de Data/Arsenal). Lo que ya se tenga paga estrellas en su lugar
+--- (Purchases.DUPLICATE_STARS_PER_ROBUX por cada Robux de su precio).
+Starter.ITEMS = { "reinforce", "stars2x", "mega" }
 Starter.DURATION_S = 48 * 3600
---- A purchase still lands this long after the end (a prompt opened in time and paid late).
+--- Una compra aún vale este rato después del final (abierta a tiempo y pagada tarde).
 Starter.GRACE_S = 15 * 60
---- The offer opens by itself on the title at most this often per player (since 2026-10-17; before, it
---- opened on every server a player joined, and every public match ends on a new one, so 229,658 times
---- on 2026-10-16 for 91,572 players). The title's starter button always opens it.
-Starter.AUTO_GAP_S = 6 * 3600
-
---- Whether the offer may open by itself now. `state`: the offer's ("ready" = never shown: always, its
---- clock starts then); `last`: os.time() of the last time it opened by itself (the player's saved
---- [ui] "starter_auto_at"; nil/0 = never); `now`: os.time(). A `last` in the future (the device's
---- clock went back) counts as never.
-function Starter.auto_due(state: string?, last: number?, now: number): boolean
-	if state == "ready" then
-		return true
-	end
-	if state ~= "active" then
-		return false
-	end
-	local l = tonumber(last) or 0
-	if l <= 0 or l > now + 60 then
-		return true
-	end
-	return now - l >= Starter.AUTO_GAP_S
-end
 
 return Starter

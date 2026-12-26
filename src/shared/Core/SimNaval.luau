@@ -1,6 +1,7 @@
 --!native
 -- Port of scripts/core/sim_naval.gd (SimNaval, mixin of the flattened Sim class).
--- Transport boats (amphibious attacks), trade ships between ports and cargo planes between airports (warships: SimWarships).
+-- Transport boats (amphibious attacks), trade ships between ports and cargo planes between airports (warships: SimWarships),
+-- and transport planes (launch_flight).
 -- Moving ships cost nothing per tick: their position is implicit from start_tick and speed;
 -- only arrivals run logic.
 
@@ -24,6 +25,7 @@ local U_TRANSPORT = Defs.U_TRANSPORT
 local U_TRADE = Defs.U_TRADE
 local U_TRUCK = Defs.U_TRUCK
 local U_CARGO = Defs.U_CARGO
+local U_AIRLIFT = Defs.U_AIRLIFT
 
 -- (src_sid << 20) | dst_sid (sids stay far below 2^20)
 local KEY_SHIFT = 1048576
@@ -242,6 +244,142 @@ function SimNaval.install(C)
 			self:_mission_add(id, 6, 1)
 		end
 		self:start_attack(id, tg, troops, t, u.ft, u.fa)
+	end
+
+	-- =========================================================================================
+	-- Transport planes
+	-- =========================================================================================
+
+	-- The air base of `id` a plane to tile `t` leaves from: the nearest that works and reaches it, nil none.
+	function C:flight_base(id: number, t: number): (any, number)
+		local r = War.FLIGHT_RANGE_FULL / self.R.K_LIN
+		local best, bd = nil, r * r
+		for _, s in self:structs_of(id, Defs.S_AIRBASE) do
+			if not s.active then
+				continue
+			end
+			local off = false
+			for _, e in self.sabotaged do
+				off = off or e[5] == s.sid
+			end
+			local d = self.range_d2(s.tile, t)
+			if not off and d <= bd then
+				best, bd = s, d
+			end
+		end
+		return best, bd
+	end
+
+	-- Fly intent: carry a share of the home troops from an air base to land tile `t`, straight, and attack
+	-- from there (launch_boat by air).
+	function C:launch_flight(id: number, t: number, ratio: number, rs: number?, rt: number?, ra: number?): boolean
+		if not Defs.is_finite(ratio) or t < 0 or t >= self.N or readu8(self.land, t) == 0 then
+			return false
+		end
+		local tg = readi32(self.owner, t * 4)
+		if tg == id then
+			return false
+		end
+		if tg ~= 0 and self:allied(id, tg) then
+			self:msg(id, Defs.MSG_INFO, string.format("%s is your ally", self.o_name[tg]))
+			return false
+		end
+		if self:shielded(tg) then
+			self:msg(id, Defs.MSG_INFO, self:shield_text(tg))
+			return false
+		end
+		if self:holds_fire(id, tg) then
+			self:msg(id, Defs.MSG_INFO, self:holds_fire_text(id))
+			return false
+		end
+		local levels = self.o_alevel[id * 16 + Defs.S_AIRBASE]
+		if levels <= 0 then
+			self:msg(id, Defs.MSG_INFO, "You need an Air Base to fly troops")
+			return false
+		end
+		if self:count_units_of(id, U_AIRLIFT) >= War.max_flights(levels) then
+			self:msg(id, Defs.MSG_INFO, "All your transport planes are in the air")
+			return false
+		end
+		local base, d2 = self:flight_base(id, t)
+		if base == nil then
+			self:msg(id, Defs.MSG_INFO, "Too far from your air bases")
+			return false
+		end
+		if self.o_gold[id] < War.FLIGHT_COST then
+			self:msg(id, Defs.MSG_INFO, "Not enough gold for a transport plane")
+			return false
+		end
+		local r = math.clamp(ratio, 0.01, 1.0)
+		if self.o_troops[id] * r < 1.0 then
+			return false
+		end
+		local troops, ft, fa = self:take_split(id, rs or r, rt or r, ra or r)
+		if troops < 1.0 then
+			return false
+		end
+		self.o_gold[id] -= War.FLIGHT_COST
+		self.dbg_flow[id * 5 + 1] += troops
+		local ticks = math.max(10, math.floor(math.sqrt(d2) * self.R.K_LIN / War.FLIGHT_SPEED_FULL + 0.5))
+		local u = Unit.new()
+		u.kind = U_AIRLIFT
+		u.owner = id
+		u.path = { base.tile, t }
+		u.start_tick = self.tick
+		u.tpt = ticks * 100
+		u.troops = troops
+		u.ft = ft
+		u.fa = fa
+		u.hp = War.FLIGHT_HP
+		u.target_tile = t
+		u.end_tick = self.tick + ticks
+		self:add_unit(u)
+		if tg ~= 0 then
+			self:msg(tg, Defs.MSG_ALERT, string.format("%s sent a transport plane toward you", self.o_name[id]))
+			self:_on_transport_launched(u, tg)
+		end
+		return true
+	end
+
+	-- A hit on transport plane `u` by `by`: a third of those aboard, the last hit the plane. Returns whether
+	-- it came down, and how many died.
+	function C:hit_airlift(u, by: number): (boolean, number)
+		u.hp -= 1
+		if u.hp > 0 then
+			local n = math.floor(u.troops / (u.hp + 1))
+			u.troops -= n
+			return false, n
+		end
+		self:remove_unit(u, Defs.DEL_DESTROYED)
+		self:msg(u.owner, Defs.MSG_BAD, string.format("%s shot down your transport plane", self.o_name[by]))
+		self:msg(by, Defs.MSG_GOOD, string.format("You shot down a transport plane from %s", self.o_name[u.owner]))
+		self:_on_transport_sunk(u, by)
+		return true, math.floor(u.troops)
+	end
+
+	function C:_flight_arrive(u)
+		local id = u.owner
+		self:remove_unit(u, Defs.DEL_ARRIVED)
+		if self.o_alive[id] == 0 then
+			return
+		end
+		local t = u.target_tile
+		local tg = readi32(self.owner, t * 4)
+		if not self:_landable(id, t) or (tg ~= 0 and not self:_landing_allowed(id, tg)) then
+			-- (its own land by now, an ally's or somebody protected's: the troops go home)
+			self:give_troops(id, u.troops, u.ft, u.fa)
+			self:msg(id, Defs.MSG_INFO, "Your transport plane returned its troops home")
+			return
+		end
+		self:conquer(t, id, nil)
+		if tg ~= 0 then
+			self:msg(id, Defs.MSG_GOOD, string.format("Your transport plane landed in %s", self.o_name[tg]))
+			self:msg(tg, Defs.MSG_ALERT, string.format("%s landed troops from the air!", self.o_name[id]))
+			self:_mission_add(id, 6, 1)
+		else
+			self:msg(id, Defs.MSG_GOOD, "Your transport plane landed")
+		end
+		self:start_attack(id, tg, u.troops, t, u.ft, u.fa)
 	end
 
 	-- Overridden by Sim: may `id`'s landing start an attack on `tg` right now?
@@ -623,6 +761,8 @@ function SimNaval.install(C)
 				self:_truck_tick(u)
 			elseif k == U_CARGO then
 				self:_cargo_arrive(u)
+			elseif k == U_AIRLIFT then
+				self:_flight_arrive(u)
 			end
 			if i % 32 == 0 then
 				Coop.check() -- (a local match's step is spread over frames: Session._local_process)

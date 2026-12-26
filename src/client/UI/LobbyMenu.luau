@@ -12,6 +12,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UITheme = require("./UITheme")
 local W = require("./Widgets")
+local UICtx = require("./UICtx")
 local GlassPanel = require("./GlassPanel")
 local UIMaps = require("./UIMaps")
 local Signal = UITheme.core("Signal")
@@ -845,6 +846,23 @@ function M.build(t: any)
 	m:add_child(t._b_solo)
 	m:add_child(t._b_last)
 
+	-- debajo de la ficha: la recompensa diaria y lo que se pueda comprar ahora (M.extras)
+	t._extras = {}
+	for i, e in M.EXTRAS do
+		local b = Btn.new(c, "panel", e.title, " ")
+		b:set_visible(false)
+		b.pressed:Connect(function()
+			M.show(t, nil, true)
+			if e.kind == "daily" then
+				t.open_daily:Fire()
+			else
+				t.open_offer:Fire(e.kind)
+			end
+		end)
+		m:add_child(b)
+		t._extras[i] = b
+	end
+
 	-- la barra inferior
 	local bar = W.Control.new()
 	bar:set_mouse_filter(W.MOUSE_IGNORE)
@@ -900,6 +918,99 @@ function M.build(t: any)
 end
 
 -- =============================================================================================
+-- Los botones de debajo de la ficha
+-- =============================================================================================
+
+M.EXTRAS = {
+	{ kind = "daily", title = "RECOMPENSA DIARIA" },
+	{ kind = "starter", title = "PACK DE INICIACIÓN" },
+	{ kind = "vip", title = "PASE VIP" },
+	{ kind = "club", title = "PASE SEMANAL" },
+}
+
+local function clock(s: number): string
+	local n = math.max(0, math.ceil(s))
+	return string.format("%d:%02d:%02d", n // 3600, n // 60 % 60, n % 60)
+end
+
+--- La línea de debajo de cada botón y si lleva punto; nil si no se enseña (solo se nombra lo que está a la venta).
+local function extra(t: any, kind: string): (string?, boolean?)
+	local s = t.ctx.session
+	local inv = if s ~= nil then s.inventory else nil
+	if inv == nil or inv.loaded ~= true then
+		return nil
+	end
+	if kind == "daily" then
+		local d = s:daily()
+		if d == nil then
+			return nil
+		end
+		return if d.ready then "Lista para recoger" else "La siguiente, en " .. clock(d.ends_at - os.clock()), d.ready
+	elseif kind == "starter" then
+		local st = inv.starter
+		if type(st) ~= "table" or not UICtx.data("OnSale").get("starter") then
+			return nil
+		end
+		local left = if st.ends_at ~= nil then st.ends_at - os.clock() else 1
+		if left <= 0 then
+			return nil
+		end
+		return if st.ends_at ~= nil then "Termina en " .. clock(left) else "Una vez por cuenta", st.ends_at == nil
+	elseif kind == "vip" then
+		return if s.vip then "Activo" elseif UICtx.data("OnSale").get("vip") then "Más estrellas y diseños" else nil, false
+	end
+	-- (a quien lo tiene, siempre lo que le queda)
+	local Club = UICtx.data("Club")
+	local left = s:club_left()
+	return if left > 0 then Club.left_text(left) elseif Club.exists() then "Una caja cada día" else nil, false
+end
+
+--- ¿Tiene alguna caja suya sin abrir (del pase, de la recompensa diaria o comprada)?
+function M.has_crates(t: any): boolean
+	local s = t.ctx.session
+	if s == nil or type(s.credits) ~= "table" or s.inventory.crates_allowed ~= true then
+		return false
+	end
+	local Crates = UICtx.data("Crates")
+	for _, c in Crates.LIST do
+		if (tonumber(s.credits[Crates.credit(c)]) or 0) > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+--- Los coloca uno debajo de otro; se quitan si un panel abierto llega hasta ellos.
+function M.place_extras(t: any)
+	local z = t._extra_zone
+	if z == nil then
+		return
+	end
+	local free = not t.ctx:mp_waiting() and (t._panel_open == nil or (not t.ctx.compact and t._zone.x + t._zone.w + 12.0 < z.x))
+	local y = z.y
+	for i, b in t._extras do
+		local sub, dot = nil, false
+		if free then
+			sub, dot = extra(t, M.EXTRAS[i].kind)
+		end
+		if b.visible ~= (sub ~= nil) then
+			b:set_visible(sub ~= nil)
+		end
+		if sub ~= nil then
+			b:set_sub(sub)
+			b:set_dot(dot == true)
+			local key = string.format("%d,%d,%d,%d", z.x, y, z.w, z.h)
+			if b._at ~= key then
+				b._at = key
+				b:set_offsets(z.x, y, z.x + z.w, y + z.h)
+				b:set_dims(z.w, z.h, z.fs, z.sfs)
+			end
+			y += z.h + z.gap
+		end
+	end
+end
+
+-- =============================================================================================
 -- Paneles
 -- =============================================================================================
 
@@ -934,6 +1045,7 @@ function M.show(t: any, name: string?, quiet: boolean?)
 	t._greet:set_modulate_a(corner)
 	t._my_card:set_visible(corner > 0.0 and not t.ctx:mp_waiting())
 	M.place_panels(t)
+	M.place_extras(t)
 	local n = panel_node(t, name)
 	if n ~= nil then
 		W.pop_in(n, 0.0, 0.97, 0.22)
@@ -1030,6 +1142,17 @@ function M.layout(t: any)
 	local cw = if compact then 176.0 else 320.0 * k
 	local cy = y0 + sh + (if compact then 28.0 else 34.0)
 	t._my_card:set_offsets(right - cw, cy, right, cy + math.floor(cw / 4.0))
+	local ey = cy + math.floor(cw / 4.0) + (if compact then 10.0 else 18.0 * k)
+	local eh = if compact then 37.0 else 62.0 * k
+	t._extra_zone = {
+		x = right - cw,
+		y = ey,
+		w = cw,
+		h = eh,
+		gap = if compact then 6.0 else 12.0 * k,
+		fs = if compact then 15.0 else 24.0 * k,
+		sfs = if compact then 12.0 else math.max(13.0, 17.0 * k),
+	}
 	-- barra inferior
 	local bl = ins.x + mx
 	local bar_w = right - bl
@@ -1076,6 +1199,7 @@ function M.layout(t: any)
 	local inner_w = pw - pad * 2.0
 	t._diff_desc:set_min_size(Vector2.new(inner_w, 0))
 	M.place_panels(t)
+	M.place_extras(t)
 end
 
 -- =============================================================================================
@@ -1158,14 +1282,16 @@ function M.tick(t: any)
 				.. (if l.mode ~= "ffa" and l.mode ~= "world" then MODES[l.mode] .. " · " else "")
 				.. M.map_name(UIMaps.name_of(l.map))
 	)
-	-- (el punto de TIENDA: lo destacado de hoy aún no se ha visto)
+	-- (el punto de TIENDA: lo destacado de hoy aún no se ha visto; el de CAJAS: tiene alguna suya sin abrir)
 	t._i_store:set_dot(t.ctx:setting("store_day", 0) ~= os.time() // 86400)
+	t._i_crates:set_dot(M.has_crates(t))
 	local ps = if t._party ~= nil then t._party.state else nil
 	t._i_friends:set_dot(ps ~= nil and type(ps.invites) == "table" and #ps.invites > 0)
 	if t._panel_open == "party" and t._party.state == nil then
 		M.show(t, nil, true)
 	end
 	M.place_panels(t)
+	M.place_extras(t)
 end
 
 --- La entrada: el mapa aparece y el menú entra desde la izquierda.

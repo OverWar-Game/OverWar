@@ -1135,6 +1135,8 @@ function Sim._apply_intent(self: any, id: number, it: { [string]: any })
 		end
 	elseif kind == "boat" then
 		self:launch_boat(id, tile, _num(it, "ratio", Rules.DEFAULT_ATTACK_RATIO), War.unpack_split(it.troops))
+	elseif kind == "fly" then
+		self:launch_flight(id, tile, _num(it, "ratio", Rules.DEFAULT_ATTACK_RATIO), War.unpack_split(it.troops))
 	elseif kind == "build" then
 		-- `amount`: a bulk upgrade (level after level, each at the
 		-- next price, until one can't be afforded); only ever more than one level on an existing
@@ -1177,6 +1179,8 @@ function Sim._apply_intent(self: any, id: number, it: { [string]: any })
 		self:spy(id, _int(it, "target", 0))
 	elseif kind == "perk" then
 		self:buy_perk(id, _int(it, "target", -1))
+	elseif kind == "auto_perk" then
+		self:set_auto_perk(id, it.accept == true)
 	elseif kind == "blitz" then
 		self:blitz(id)
 	elseif kind == "sabotage" then

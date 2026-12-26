@@ -274,7 +274,7 @@ function CrateShop._refresh(self)
 		elseif self._pending ~= nil or self._buying ~= nil then
 			col.btn.set("One moment…", { on = false })
 		elseif paid then
-			col.btn.set("OPEN", { kind = "gold", sub = "Already paid" })
+			col.btn.set("OPEN", { kind = "gold", sub = "Yours to open" })
 		elseif crate.stars ~= nil then
 			local short = crate.stars - stars
 			local price = Kit.num(crate.stars)

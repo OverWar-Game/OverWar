@@ -115,8 +115,8 @@ Protocol.OP = {
 	-- info: { map, map_name }?) asking / waiting in line for a free seat / seated, on the way / neither
 	STARTER_SEEN = 41, -- client → server: the starter pack's offer is on my screen: start its clock (once;
 	-- server/Purchases.starter_seen; the INVENTORY that follows carries `starter`)
-	GENERAL = 42, -- server → client: ({ on: boolean, given: { crate: boolean?, stars: number?, skin: string? }? })
-	-- RoWorld General (Data/Subscription; server/General): subscribed or not, and what it just gave
+	CLUB = 42, -- server → client: ({ left: number, given: { crate: boolean?, stars: number?, skin: string? }? })
+	-- el pase semanal (Data/Club; server/Club): los segundos que le quedan (0 = no lo tiene) y lo que acaba de dar
 	RECORD = 43, -- server → client: ({ wins, online, points, ranked, delta?, real? }) el historial online del
 	-- jugador (server/Records); `delta`: lo que acaba de mover una clasificatoria, `real`: con rivales reales
 	PREY = 44, -- client → hub: (kind: string) he derribado una presa del lobby (Data/Prey; server/Prey)
@@ -129,6 +129,9 @@ Protocol.OP = {
 	-- "Aleatorio" o nada (server/TeamPicks)
 	OWNER_CMD = 50, -- client → server: (orden: string, valor: number?) el panel de pruebas del dueño; server → client:
 	-- (orden, valor, aquí: boolean, texto: string?) hecho, o (aquí) que lo aplique a su partida en solitario
+	DAILY = 51, -- client → server: () cobro la recompensa de hoy (Data/Daily); server → client: ({ n, stars, crate } |
+	-- false, motivo: string?)
+	VIP = 52, -- server → client: ({ on: boolean }) tiene o no el pase VIP (Data/Passes; server/Vip)
 }
 
 Protocol.INTENT_TYPES = {
@@ -151,6 +154,8 @@ Protocol.INTENT_TYPES = {
 	"blitz", -- {}: 20 s of faster advance (upgrade)
 	"sabotage", -- {tile}: stop the rival barracks there (upgrade)
 	"continent", -- {target}: form region `target`
+	"fly", -- {tile, ratio}: troops by plane from an air base ("boat" by air; may carry `troops` too)
+	"auto_perk", -- {accept}: research the upgrades on their own, the cheapest first, or stop
 }
 local INTENT_INDEX: { [string]: number } = {}
 for i, name in Protocol.INTENT_TYPES do

@@ -1,6 +1,6 @@
 --!nonstrict
 -- The war's orders and goals beside the map (left; phones: bottom right): the upgrade tree and what is
--- being researched, the secret mission, the continent being taken and its FORM button, revenge on a traitor,
+-- being researched, the switch that researches it on its own, the secret mission, the continent being taken and its FORM button, revenge on a traitor,
 -- Blitz and Sabotage once unlocked, and the switch that shows how far the barracks supply.
 -- It also plays the war's sounds, by what the map shows fighting (Map/TroopFx).
 local UITheme = require("./UITheme")
@@ -34,6 +34,9 @@ function WarDock.new(c: any)
 	self:add_child(self.panel)
 	self:_row("tree", "tree", function()
 		self.tree_wanted:Fire()
+	end)
+	self:_row("auto", "lab", function()
+		self:toggle_auto()
 	end)
 	self:_row("mission", "mission", function()
 		self.tree_wanted:Fire()
@@ -99,6 +102,15 @@ function WarDock.toggle_supply(self)
 	self.ctx:world_call("set_supply", { self.supply })
 	self.ctx:sfx("click")
 	self:refresh()
+end
+
+--- Automatic research, on or off (the Sim does it: SimWar._research_tick).
+function WarDock.toggle_auto(self)
+	local o = self.ctx:my()
+	if o ~= nil then
+		self.ctx:send({ type = "auto_perk", accept = not o.perk_auto })
+		self.ctx:sfx("click")
+	end
 end
 
 function WarDock._form(self)
@@ -195,6 +207,17 @@ function WarDock.refresh(self)
 		W.pop_in(self._rows.tree, 0.0, 0.8, 0.35)
 	end
 	self._perks = o.perks
+	-- (once there is somewhere to research, and until there is nothing left to)
+	if (o.perk_auto or o.labs > 0) and o.perks ~= War.PERK_ALL then
+		self:_put(
+			"auto",
+			if o.perk_auto then "Auto-research: on" else "Auto-research: off",
+			"Auto",
+			if o.perk_auto then "PrimaryButton" else "DockButton"
+		)
+	else
+		self:_hide("auto")
+	end
 	-- the mission
 	local m = ctx.rules:mission(o)
 	if m ~= nil then

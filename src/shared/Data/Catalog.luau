@@ -8,6 +8,8 @@
 -- estrellas; cada Robux equivale a unas 300.
 local IS_ROBLOX = typeof(game) == "Instance"
 local Cosmetics: any = if IS_ROBLOX then require((script :: any).Parent.Cosmetics) else require("./Cosmetics")
+local OnSale: any = if IS_ROBLOX then require((script :: any).Parent.OnSale) else require("./OnSale")
+local Club: any = if IS_ROBLOX then require((script :: any).Parent.Club) else require("./Club")
 local Cards: any = if IS_ROBLOX then require((script :: any).Parent.Cards) else require("./Cards")
 
 local Catalog = {}
@@ -35,6 +37,18 @@ end
 --- ¿Es suya? `owned`: su registro de compras; `rec`: su historial online (lo que se gana jugando).
 function Catalog.has(it: any, owned: any, rec: any): boolean
 	return owned[it.id] == true or Cards.earned(it, rec)
+end
+
+--- ¿Se enseña en la tienda y en "Tu ficha"? Lo del pase VIP (`vip`) y lo del pase semanal (`club`) solo se da con
+--- ellos: se ve si ya es suyo o si ahora mismo se puede conseguir (el pase está a la venta; del semanal, el territorio de este mes).
+function Catalog.shown(it: any, owned: any): boolean
+	if not (it.vip or it.club) or owned[it.id] == true then
+		return true
+	end
+	if it.vip then
+		return OnSale.get("vip")
+	end
+	return Club.exists() and Club.skin_for(os.time()) == it.id
 end
 
 Catalog.DAY_S = 86400

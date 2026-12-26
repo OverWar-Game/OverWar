@@ -8,7 +8,8 @@
 -- announces a SAM firing at a bomb / warhead (it hits at intercept_tick).
 --
 -- Nukes fly an arc (Rules.nuke_arc: a Bezier bowed toward the top of the map, constant speed
--- along it), the same curve the renderer draws; the flight time is its length over the nuke's speed.
+-- along it): the curve the renderer draws; the flight time is its length over the nuke's speed. What a
+-- SAM intercepts is the ground under it (Rules.nuke_ground_at), straight from the silo to the target.
 --
 -- Luau notes: `traj` is a 1-based array; trajectory indices (`k`, `sam_k`, `plan_k`) keep the
 -- GDScript 0-based meaning (ticks since launch), so traj[k + 1] is the tile at tick k.
@@ -53,7 +54,7 @@ export type Nuke = {
 	to_tile: number,
 	launch_tick: number,
 	flight: number,
-	--- Rules.nuke_arc: its flight path (the arc the renderer draws; traj samples it)
+	--- Rules.nuke_arc: its flight path (the arc the renderer draws; traj samples the ground under it)
 	arc: any,
 	target_owner: number,
 	dead: boolean,
@@ -462,8 +463,8 @@ function SimNukes.install(C)
 			end
 		end
 		if #cands > 0 and #n.traj == 0 then
-			-- the tile under the nuke on each tick of its flight, along its arc (Rules.nuke_arc: the
-			-- curve the renderer draws)
+			-- the tile under the nuke on each tick of its flight (Rules.nuke_ground_at: not where it is
+			-- drawn, which its height raises up the map)
 			local W, H = self.W, self.H
 			local R = self.R
 			local arc = n.arc or R.munition_arc(W, H, n.from_tile, n.to_tile, n.kind)
@@ -471,7 +472,7 @@ function SimNukes.install(C)
 			local flight = n.flight
 			local traj = table.create(flight + 1)
 			for k = 0, flight do
-				local x, y = R.nuke_arc_at(arc, k / flight)
+				local x, y = R.nuke_ground_at(arc, k / flight)
 				traj[k + 1] = math.clamp(math.floor(y), 0, H - 1) * W + math.clamp(math.floor(x), 0, W - 1)
 			end
 			n.traj = traj
@@ -856,7 +857,7 @@ function SimNukes.install(C)
 				end
 			end
 			for _, u in self.unit_list do
-				if not u.dead and u.owner == o and u.kind == U_TRANSPORT then
+				if not u.dead and u.owner == o and (u.kind == U_TRANSPORT or u.kind == Defs.U_AIRLIFT) then
 					u.troops *= f
 				end
 			end
@@ -877,7 +878,7 @@ function SimNukes.install(C)
 			end
 		end
 		for _, u in self.unit_list do
-			if not u.dead and u.owner == o and u.kind == U_TRANSPORT then
+			if not u.dead and u.owner == o and (u.kind == U_TRANSPORT or u.kind == Defs.U_AIRLIFT) then
 				for _ = 1, n_lost do
 					u.troops -= math.min(k * warhead_death(u.troops, cap), math.max(0.0, u.troops - 0.03 * cap))
 				end

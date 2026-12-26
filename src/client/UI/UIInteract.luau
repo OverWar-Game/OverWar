@@ -267,7 +267,7 @@ function UIInteract.on_click(self: any, tile: number)
 		-- selected, its circle drawn, until a right click, X or its card's cross)
 		local flying = unit_card ~= nil and unit_card.is_open and unit_card.own and unit_card:is_fighter()
 		local steering = unit_card ~= nil and unit_card.is_open and unit_card.own and (flying or not on_land)
-		local uid = self:unit_at(pos, if on_land or steering then 12.0 else -1.0)
+		local uid = self:unit_at(pos, if on_land or steering then 12.0 else -1.0, flying)
 		if (flying or steering) and uid ~= 0 and self:_chase(uid, pos) then
 			return
 		end
@@ -294,7 +294,9 @@ function UIInteract.on_click(self: any, tile: number)
 	end
 	local act = ctx.rules:primary(tile)
 	local kind = tostring(act.type)
-	local selectable = (kind == "attack" or kind == "boat") and act.ok
+	local selectable = (kind == "attack" or kind == "boat" or kind == "fly") and act.ok
+	-- (by sea or by air: the card asks which, on a computer too)
+	local ask = self:confirm_orders() or (kind == "boat" and act.by_air)
 	-- Touch: an ally's land opens their card (Donate / Break alliance) instead of a bare info card.
 	local ally_own = if ctx.touch then self:_ally_at(tile) else 0
 	local target_card = self.target_card
@@ -310,7 +312,7 @@ function UIInteract.on_click(self: any, tile: number)
 		target_card:hide_card()
 		if ally_own ~= 0 and not same_ally then
 			self:_select(tile, "ally", act)
-		elseif selectable and self:confirm_orders() then
+		elseif selectable and ask then
 			self:_select(tile, kind, act)
 		end
 		return
@@ -326,7 +328,7 @@ function UIInteract.on_click(self: any, tile: number)
 			return
 		end
 	end
-	if selectable and self:confirm_orders() then
+	if selectable and ask then
 		self:_select(tile, kind, act)
 		return
 	end
@@ -373,6 +375,8 @@ function UIInteract.on_click(self: any, tile: number)
 		self:_float(ctx.rules:confirm_text(act), "attack", T().AMBER, pos)
 	elseif kind == "boat" then
 		self:_float(ctx.rules:confirm_text(act), "boat", T().CYAN, pos)
+	elseif kind == "fly" then
+		self:_float(ctx.rules:confirm_text(act), "plane", T().CYAN, pos)
 	end
 end
 
@@ -441,10 +445,37 @@ function UIInteract._fire_selected(self: any, pos: Vector2)
 	end
 	self:_float(
 		ctx.rules:confirm_text(act),
-		if k == "attack" then "attack" else "boat",
+		if k == "attack" then "attack" elseif k == "fly" then "plane" else "boat",
 		if k == "attack" then T().AMBER else T().CYAN,
 		pos
 	)
+end
+
+--- Troops flown to `tile` (the ring's Plane, the card's button).
+function UIInteract.fly_to(self: any, tile: number, pos: Vector2)
+	local ctx = self.ctx
+	local fl = ctx.rules:flight(tile)
+	if fl == nil or not fl.ok then
+		ctx:sfx("deny", -4.0)
+		self:_float(if fl ~= nil then fl.reason else "Target out of reach", "info", T().TEXT_2, pos)
+		return
+	end
+	local act = { type = "fly", troops = ctx:troops_for_ratio(), target = ctx.state:tile_owner(tile) }
+	ctx:send(ctx.rules:primary_intent(tile, act))
+	self:_float(ctx.rules:confirm_text(act), "plane", T().CYAN, pos)
+end
+
+function UIInteract.fly_from_card(self: any)
+	local tc = self.target_card
+	if tc == nil or not tc.is_open then
+		return
+	end
+	local t = tc.tile
+	local p = self.ctx:tile_screen_pos(t)
+	local pos = if p.X >= 0.0 then p else UICtx.rect_center(tc:panel_rect())
+	tc:hide_card()
+	self.ctx:world_call("set_selected_owner", { 0 })
+	self:fly_to(t, pos)
 end
 
 function UIInteract.fire_from_card(self: any)
@@ -484,7 +515,7 @@ function UIInteract.betray_from_card(self: any, attack: boolean)
 	ctx:sfx("deny", -2.0)
 	local at = if p.X >= 0.0 then p else ctx:mouse_pos()
 	if attack and ctx:troops_for_ratio() >= 1.0 then
-		local land = ctx.borders:borders_owner(own)
+		local land = ctx.borders:borders_here(own, t)
 		local landing = if land then -1 else ctx.rules:boat_landing(t)
 		ctx:send({
 			type = if land then "attack" else "boat",
@@ -704,8 +735,6 @@ function UIInteract._send_build(self: any, kind: string, tile: number, pl: { [st
 	local ctx = self.ctx
 	local av = ctx.rules:availability(kind)
 	ctx:send({ type = "build", kind = kind, tile = tile })
-	-- (a fighter comes out selected: UIAdvisor.on_unit_added)
-	self._launched = if kind == "fighter" then UICtx.msec() else nil
 	if (kind == "city" or kind == "tankbase" or kind == "airbase") and ctx.coach ~= nil then
 		ctx.coach:complete("city")
 	end
@@ -853,8 +882,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 
 --- Warship under screen `pos` (0 = none): WorldView.unit_at_screen when the view has it, else the
---- nearest warship whose tile projects within the pick radius.
-function UIInteract.unit_at(self: any, pos: Vector2, radius: number?): number
+--- nearest warship whose tile projects within the pick radius. `troops`: the ships and planes that carry
+--- them too (what a fighter may be sent after).
+function UIInteract.unit_at(self: any, pos: Vector2, radius: number?, troops: boolean?): number
 	local ctx = self.ctx
 	local s = ctx.state
 	if s == nil then
@@ -865,7 +895,7 @@ function UIInteract.unit_at(self: any, pos: Vector2, radius: number?): number
 	if w ~= nil and type(w.unit_at_screen) == "function" then
 		local v = ctx:world_call("unit_at_screen", { ctx:to_view(pos), if rad > 0 then rad * ctx:ui_scale() else rad })
 		local u0 = if type(v) == "number" then s.units[v] else nil
-		if u0 ~= nil and (u0.kind == Defs.U_WARSHIP or u0.kind == Defs.U_FIGHTER) then
+		if u0 ~= nil and (u0.kind == Defs.U_WARSHIP or u0.kind == Defs.U_FIGHTER or (troops and u0.owner ~= ctx:me())) then
 			return u0.uid
 		end
 		-- The view only knows ships it has drawn: fall through to the mirror (e.g. just launched).
@@ -912,7 +942,7 @@ function UIInteract.deselect_unit(self: any, user: boolean?)
 	self.ctx:world_call("set_selected_unit", { -1 })
 end
 
---- Sends the selected unit after `uid`: a fighter after a rival's fighter, a warship after any enemy ship.
+--- Sends the selected unit after `uid`: a fighter after a rival's fighter or troops on their way, a warship after any enemy ship.
 --- True when it is one.
 function UIInteract._chase(self: any, uid: number, pos: Vector2): boolean
 	local ctx = self.ctx
@@ -923,7 +953,7 @@ function UIInteract._chase(self: any, uid: number, pos: Vector2): boolean
 	end
 	local plane = self.unit_card:is_fighter()
 	if plane then
-		if u.kind ~= Defs.U_FIGHTER then
+		if u.kind ~= Defs.U_FIGHTER and u.kind ~= Defs.U_TRANSPORT and u.kind ~= Defs.U_AIRLIFT then
 			return false
 		end
 	elseif u.kind ~= Defs.U_WARSHIP and u.kind ~= Defs.U_TRANSPORT and u.kind ~= Defs.U_TRADE then
@@ -933,7 +963,15 @@ function UIInteract._chase(self: any, uid: number, pos: Vector2): boolean
 	ctx:send({ type = "move_warship", uid = self.unit_card.uid, tile = Defs.xyz_tile(px, py, pz) })
 	ctx:sfx("click", -4.0)
 	if plane then
-		self:_float("Going after that fighter", "fighter", T().RED, pos)
+		self:_float(
+			if u.kind == Defs.U_FIGHTER
+				then "Going after that fighter"
+				elseif u.kind == Defs.U_AIRLIFT then "Going after that plane"
+				else "Going after that ship",
+			"fighter",
+			T().RED,
+			pos
+		)
 	else
 		self:_float("Going after that ship", "warship", T().RED, pos)
 	end
@@ -1150,6 +1188,8 @@ function UIInteract.on_radial(self: any, id: string, tile: number)
 		local act2 = ctx.rules:primary(tile)
 		act2.type = "boat"
 		self:_float(ctx.rules:confirm_text(act2), "boat", T().CYAN, pos)
+	elseif id == "fly" then
+		self:fly_to(tile, pos)
 	elseif id == "ally_request" then
 		ctx:send({ type = "ally_request", target = own })
 		ctx:sfx("click")
@@ -1474,6 +1514,12 @@ function UIInteract.hover_spec(self: any, tile: number, pinned: boolean?): { [st
 			spec.hint_color = Th.TEXT_3
 			spec.hint_icon = "boat"
 		end
+	elseif ty == "fly" then
+		spec.hint = if act.ok
+			then string.format("%s: fly in %s troops", verb, Th.fmt_troops(act.troops))
+			else tostring(act.reason)
+		spec.hint_color = if act.ok then Th.CYAN else Th.TEXT_3
+		spec.hint_icon = "plane"
 	elseif ty == "none" then
 		if tostring(act.reason) ~= "" then
 			spec.hint = tostring(act.reason)

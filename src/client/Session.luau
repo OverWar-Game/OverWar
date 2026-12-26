@@ -272,11 +272,14 @@ function Session.new(env: { [string]: any }?)
 	self._tracker = nil :: any
 	self._solo_reported = false
 	self.crate_result = Signal.new() -- (ok, item_id | reason) an open_crate's answer
-	--- RoWorld General (Data/Subscription; server/General): subscribed, as the server last said
-	self.general = false
-	--- (on: boolean, given: { crate?, stars?, skin? }?) the server's word: subscribed or not, and what
-	--- the day's perks just gave
-	self.general_changed = Signal.new()
+	--- el pase VIP (Data/Passes; server/Vip) y la respuesta a claim_daily: ({ n, stars, crate } | nil, motivo?)
+	self.vip = false
+	self.vip_changed = Signal.new() -- (on)
+	self.daily_result = Signal.new()
+	--- el pase semanal (Data/Club; server/ClubPass): cuándo se acaba, en os.clock() (Session.club_left)
+	self.club_ends = 0
+	--- (given: { crate?, stars?, skin? }?) ha cambiado lo que le queda, o acaba de recibir lo del día
+	self.club_changed = Signal.new()
 	--- (state) the player's party (server/Party.state; team games on: staging only for now)
 	self.party_changed = Signal.new()
 	self.owner_reply = Signal.new() -- (texto) lo que ha hecho una orden del panel de pruebas
@@ -570,6 +573,50 @@ function Session._starter_of(v: any): any
 		return { state = "active", ends_at = os.clock() + left }
 	end
 	return false
+end
+
+--- La recompensa diaria como la dice el servidor: { ready, n, ends_at = os.clock() en que cambia el día }.
+function Session._daily_of(v: any): any
+	if type(v) ~= "table" then
+		return false
+	end
+	local n, left = tonumber(v.n), tonumber(v.left)
+	if n == nil or left == nil or n ~= n or left ~= left then
+		return false
+	end
+	return { ready = v.ready == true, n = math.max(1, math.floor(n)), ends_at = os.clock() + left }
+end
+
+--- Cómo va hoy: { ready, n, ends_at }, o nil si aún no se sabe. Al cambiar de día se puede cobrar el siguiente (quien
+--- decide de verdad es el servidor, al cobrarlo).
+function Session.daily(self: any): any
+	local d = self.inventory.daily
+	if type(d) ~= "table" then
+		return nil
+	end
+	if os.clock() >= d.ends_at then
+		if not d.ready then
+			d.ready = true
+			d.n += 1
+		end
+		d.ends_at += 86400
+	end
+	return d
+end
+
+--- Los segundos que le quedan al pase semanal (0: no lo tiene).
+function Session.club_left(self: any): number
+	return math.max(0, self.club_ends - os.clock())
+end
+
+--- Cobra la recompensa de hoy: contesta daily_result.
+function Session.claim_daily(self: any): boolean
+	local net = self.env.net
+	if net == nil or not net.connected or type(net.send) ~= "function" then
+		return false
+	end
+	net.send(OP.DAILY)
+	return true
 end
 
 --- The starter pack's offer is on the player's screen: the server starts its clock (once). The
@@ -1595,6 +1642,7 @@ function Session._on_net(self: any, op: number, ...: any)
 				unlocks = {},
 				loaded = true,
 				starter = Session._starter_of(inv.starter),
+				daily = Session._daily_of(inv.daily),
 			}
 			local was = self._unlocks_seen
 			local fresh = {}
@@ -1617,10 +1665,11 @@ function Session._on_net(self: any, op: number, ...: any)
 				self:_emit("unlocked", key)
 			end
 		end
-	elseif op == OP.GENERAL then
+	elseif op == OP.CLUB then
 		local st = ...
 		if type(st) == "table" then
-			self.general = st.on == true
+			local left = tonumber(st.left) or 0
+			self.club_ends = if left > 0 then os.clock() + left else 0
 			local g = if type(st.given) == "table" then st.given else nil
 			local given = if g ~= nil
 				then {
@@ -1629,7 +1678,20 @@ function Session._on_net(self: any, op: number, ...: any)
 					skin = if type(g.skin) == "string" then g.skin else nil,
 				}
 				else nil
-			self:_emit("general_changed", self.general, given)
+			self:_emit("club_changed", given)
+		end
+	elseif op == OP.VIP then
+		local st = ...
+		if type(st) == "table" then
+			self.vip = st.on == true
+			self:_emit("vip_changed", self.vip)
+		end
+	elseif op == OP.DAILY then
+		local given, why = ...
+		if type(given) == "table" and type(given.n) == "number" then
+			self:_emit("daily_result", given)
+		else
+			self:_emit("daily_result", nil, if type(why) == "string" then why else nil)
 		end
 	elseif op == OP.CRATE_RESULT then
 		local ok, res = ...
